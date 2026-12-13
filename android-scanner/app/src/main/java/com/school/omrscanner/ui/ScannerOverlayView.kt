@@ -115,10 +115,10 @@ class ScannerOverlayView @JvmOverloads constructor(
 
         // 3. Draw alignment hint text
         val hint = when (currentState) {
-            State.SEARCHING -> "วางกระดาษคำตอบให้เข้ากรอบ (สังเกตมุม TL สีส้ม)"
-            State.FIDUCIALS_FOUND -> "พบจุดมาร์กเกอร์ครบ 4 จุด กำลังตรึงระนาบ…"
-            State.PROCESSING -> "กำลังอ่านแถบ Timing Tracks และคำนวณผลสอบ…"
-            State.SUCCESS -> "✓ ตรวจสอบและบันทึกคะแนนเรียบร้อย!"
+            State.SEARCHING -> "วางกระดาษคำตอบให้เข้ากรอบ แล้วกดปุ่มถ่าย"
+            State.FIDUCIALS_FOUND -> "✓ พบจุดมุมครบ 4 จุด — กดปุ่มถ่ายด้านล่างได้เลย!"
+            State.PROCESSING -> "กำลังวิเคราะห์แถบ Timing Tracks และคำนวณคะแนน…"
+            State.SUCCESS -> "✓ ตรวจและบันทึกคะแนนเรียบร้อย!"
         }
         canvas.drawText(hint, w / 2f, top - 24f, textPaint)
     }

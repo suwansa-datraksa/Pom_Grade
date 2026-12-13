@@ -152,13 +152,37 @@ function runPhase2Tests() {
     assert.strictEqual(val.valid, true);
   });
 
-  // Test 10: PDF Binary Buffer Rendering
+  // Test 10: Preset 100 Questions Thai (4 Columns)
+  testCase('Preset 100_QUESTIONS_4_CHOICES_TH validation (4 columns)', () => {
+    const sheet100 = generator.generateSheet({ presetKey: '100_QUESTIONS_4_CHOICES_TH' });
+    assert.strictEqual(sheet100.metadata.questions.length, 100);
+    assert.deepStrictEqual(sheet100.metadata.questions[0].options.map(o => o.choice), ['ก', 'ข', 'ค', 'ง']);
+    assert.strictEqual(sheet100.metadata.timing_tracks.left_bars.length, 25);
+    const lastBar = sheet100.metadata.timing_tracks.left_bars.slice(-1)[0];
+    assert.ok(lastBar.center_y_mm < 270.0, 'Last row must fit safely above bottom fiducials');
+    const val = OmrPdfGenerator.validateMetadata(sheet100.metadata);
+    assert.strictEqual(val.valid, true);
+  });
+
+  // Test 11: Custom Layout (120 Questions, 4 Columns)
+  testCase('Custom Layout (120 questions, 4 columns) validation', () => {
+    const custom = TEMPLATE_CONFIG.createCustomPreset(120, 4, 4, 'TH');
+    const sheet120 = generator.generateSheet({ presetKey: 'CUSTOM', customConfig: custom });
+    assert.strictEqual(sheet120.metadata.questions.length, 120);
+    assert.strictEqual(sheet120.metadata.timing_tracks.left_bars.length, 30);
+    const lastBar = sheet120.metadata.timing_tracks.left_bars.slice(-1)[0];
+    assert.ok(lastBar.center_y_mm < 270.0, '120-question sheet must fit on single A4 page');
+    const val = OmrPdfGenerator.validateMetadata(sheet120.metadata);
+    assert.strictEqual(val.valid, true);
+  });
+
+  // Test 12: PDF Binary Buffer Rendering
   testCase('Requirement 1: jsPDF renders binary output buffer cleanly', () => {
     const pdfOutput = sheet40.doc.output('arraybuffer');
     assert.ok(pdfOutput.byteLength > 1000, 'Rendered PDF buffer must be non-empty');
   });
 
-  // Test 11: Prominent Credit Footer
+  // Test 13: Prominent Credit Footer
   testCase('Compliance: Prominent credit footer text in metadata and config', () => {
     assert.strictEqual(TEMPLATE_CONFIG.CREDIT, 'จัดทำโดย ครูสุวรรณษา เดชรักษา');
     assert.strictEqual(sheet40.metadata.credit, 'จัดทำโดย ครูสุวรรณษา เดชรักษา');

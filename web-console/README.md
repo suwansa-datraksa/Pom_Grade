@@ -1,66 +1,72 @@
-# Static Web Console (`web-console`)
+# Static Web Console & PDF Generator (`web-console`)
 
-> **ระบบบริหารจัดการและแดชบอร์ดติดตามผลการสอบ OMR (Architecture v6)**  
-> **Static Web Application บน GitHub Pages พร้อม Google Identity Services (GIS)**  
+> **Pom Grade — ระบบบริหารจัดการและสร้างกระดาษคำตอบ OMR (Architecture Specification v6)**  
+> **Static Web Application บน GitHub Pages พร้อม Google Identity Services (GIS) & TH Sarabun Vector PDF**  
 > **จัดทำโดย ครูสุวรรณษา เดชรักษา**
 
 ---
 
 ## 1. ภาพรวมระบบ (System Overview)
-เว็บคอนโซลกลางสำหรับการติดตาม ตรวจสอบ และวิเคราะห์ผลการสอบ OMR แบบ Real-time พัฒนาในรูปแบบ **Pure Static Single Page Application (SPA)**:
-- **โฮสต์แบบไม่มีเซิร์ฟเวอร์ (GitHub Pages):** ทำงานโดยตรงบนเว็บเบราว์เซอร์ของผู้ใช้งาน ไม่ต้องมีเซิร์ฟเวอร์ Node.js/PHP/Python คนกลาง
-- **การยืนยันตัวตนผ่าน Google Identity Services (GIS):** ขอสิทธิ์ OAuth 2.0 Read-Only Token ในหน่วยความจำ (`https://www.googleapis.com/auth/spreadsheets.readonly`)
-- **การอ่านข้อมูลผ่าน Google Sheets API v4:** ดึงข้อมูลตรงจากแท็บ `Index` และ `Room_XXX` มาประมวลผลบนเครื่องไคลเอนต์
-- **การวิเคราะห์ผลสอบแบบ Real-time:** คำนวณยอดผู้เข้าสอบ ขาดสอบ คะแนนเฉลี่ย สูงสุด ต่ำสุด และอัตราการสอบผ่าน พร้อมตัวกรองค้นหาตามห้องเรียน
-- **ส่งออกข้อมูล (Export Data):** รองรับการดาวน์โหลดสรุปภาพรวมเป็นไฟล์ CSV (UTF-8 BOM รองรับภาษาไทยใน Microsoft Excel) และพิมพ์ใบคะแนนรายบุคคลสำหรับแต่ละห้องเรียน
+
+โฟลเดอร์ `web-console/` ประกอบด้วย 2 หน้าจอหลักในรูปแบบ **Pure Static Web Application**:
+
+### 1.1 แดชบอร์ดวิเคราะห์ผลการสอบ (`index.html`)
+* **Google Identity Services (GIS Pop-up Modal):** ซ่อนการตั้งค่า Client ID และสถานะการเชื่อมต่อ Read-Only ไว้ในหน้าต่าง Pop-up (เปิดจากปุ่ม **`การเชื่อมต่อ (GIS)`** ด้านบน) เพื่อให้หน้าจอหลักสะอาดตา
+* **Google Sheets API v4 (In-Memory):** ดึงข้อมูลจากแท็บ `Raw_Scans`, `Students` และ `Protected_Keys` มาประมวลผลในหน่วยความจำของเบราว์เซอร์โดยไม่ผ่านเซิร์ฟเวอร์คนกลาง
+* **สถิติและการวิเคราะห์ข้อสอบ (Psychometric Analytics):** คำนวณคะแนนเฉลี่ย, สูงสุด/ต่ำสุด, อัตราการสอบผ่าน, ค่าความเชื่อมั่นข้อสอบ **KR-20**, ค่าความยาก ($p$), อำนาจจำแนก ($D$), และแผนภูมิตัวลวง (Distractor Analysis)
+* **Question Heatmap & Export CSV:** แสดงตารางความร้อนความแม่นยำรายข้อ และส่งออกไฟล์ CSV (UTF-8 BOM เปิดภาษาไทยใน Excel ได้ทันที)
+
+### 1.2 เครื่องมือออกแบบและสร้างกระดาษคำตอบ PDF (`template-generator.html`)
+* **ฟอนต์ภาษาไทยคมชัดใน PDF:** ฝังชุดฟอนต์ **TH Sarabun** (`js/thai-font.js`) ลงใน `jsPDF` รองรับสระ วรรณยุกต์ และตัวเลือกภาษาไทย (`ก, ข, ค, ง, จ, ฉ`) ได้สมบูรณ์โดยไม่เพี้ยน
+* **รูปแบบมาตรฐานครบถ้วน:**
+  * 1–4 คอลัมน์ รองรับชุดมาตรฐาน (`20, 40, 60, 80, 100 ข้อ`) ทั้งตัวเลือกภาษาไทย (`ก-จ`) และภาษาอังกฤษ (`A-E`)
+  * **กำหนดเองแบบอิสระ (Custom Layout):** ระบุจำนวนข้อ **1–120 ข้อ**, ตัวเลือก **3–6 ตัวเลือก**, คอลัมน์ **1–4 คอลัมน์**, และภาษา (`ไทย ก-ฉ / อังกฤษ A-F / ตัวเลข 1-6`) พร้อมคำนวณระยะลงหน้า A4 อัตโนมัติ
+* **องค์ประกอบกระดาษคำตอบ A4 (100% Scale):**
+  * มุมกระดาษ 4 จุด (`Top-Left 14x14 mm`, อื่นๆ `8x8 mm`)
+  * แถบ Dual-Sided Timing Tracks (`ซ้าย 5.0x1.6 mm`, `ขวา 3.0x1.6 mm`)
+  * กล่องรหัสนักเรียน 5 หลัก (0–9) พร้อมช่องเขียนตัวเลขด้านบน และกล่องกรอก **ชื่อ-สกุล, ชั้น, เลขที่, ห้อง, วันที่** พร้อมตัวอย่างการฝน
+* **ส่งออกพิกัด JSON (`template_coords_*.json`):** ใช้ตรวจสอบ Schema และนำเข้าไปสแกนในแอปมือถือ **Pom Grade Scanner** ได้ทันที
 
 ---
 
 ## 2. โครงสร้างไฟล์
-```
+```text
 web-console/
-├── index.html       # โครงสร้างหน้าเว็บหลักและ Modal แสดงใบคะแนน
-├── style.css        # สไตล์ธีม Light Theme คอนทราสต์สูง อ่านง่าย สบายตา
-├── app.js           # ตรรกะ GIS OAuth, Google Sheets API v4 In-Memory Fetcher, และตารางไดนามิก
-└── README.md        # เอกสารขั้นตอนการติดตั้งและ Deploy บน GitHub Pages
+├── index.html                  # หน้าแดชบอร์ดหลัก (GIS Modal, KPIs, Room Details, Item Analysis, Heatmap)
+├── template-generator.html     # หน้าออกแบบ PDF กระดาษคำตอบ A4 และ Export JSON
+├── style.css                   # สไตล์ Light Theme + Responsive UI
+├── favicon.png                 # Favicon โลโก้ Pom Grade (64x64)
+├── assets/
+│   └── icon.png                # ไอคอน Pom Grade สำหรับแถบหัวเว็บ (512x512)
+├── js/
+│   ├── app.js                  # ตรรกะแดชบอร์ด, Modal GIS, ตัวกรองและการเรนเดอร์ตาราง
+│   ├── auth.js                 # Google Identity Services (GIS) OAuth 2.0 Client
+│   ├── sheets-client.js        # Google Sheets API v4 Batch Fetcher
+│   ├── analytics.js            # คำนวณ KR-20, ค่า p, ค่า D และตัวลวง
+│   ├── config.js               # ค่าพิกัด Preset มาตรฐานและสูตร createCustomPreset (1–120 ข้อ)
+│   ├── pdf-generator.js        # ตัวสร้าง PDF เวกเตอร์และ JSON Metadata
+│   └── thai-font.js            # ฟอนต์ TH Sarabun (Base64) สำหรับ jsPDF
+├── tests/
+│   ├── test_pdf_generator.js   # ทดสอบพิกัด PDF, Presets, Custom Layout (13/13 Passed)
+│   └── test_analytics.js       # ทดสอบการคำนวณ KR-20 และ Item Analysis (7/7 Passed)
+└── README.md
 ```
 
 ---
 
-## 3. ขั้นตอนการตั้งค่า Google Cloud Credentials
-
-เพื่อให้เว็บคอนโซลสามารถอ่านข้อมูลจาก Google Sheets ได้โดยตรงผ่าน Google Identity Services:
-1. ไปที่ [Google Cloud Console](https://console.cloud.google.com/)
-2. สร้างหรือเลือกโปรเจกต์ Google Cloud
-3. ไปที่ **APIs & Services** > **Library** และเปิดใช้งาน **Google Sheets API**
-4. ไปที่ **APIs & Services** > **Credentials** > **Create Credentials** > **OAuth client ID**
-5. เลือก Application type: **Web application**
-6. ในส่วน **Authorized JavaScript origins** ให้เพิ่ม URL:
-   - สำหรับทดสอบในเครื่อง: `http://localhost:8080` หรือ `http://127.0.0.1:5500`
-   - สำหรับ GitHub Pages: `https://<your-username>.github.io`
-7. คัดลอก **Client ID** (เช่น `xxxxxxxxxxxx.apps.googleusercontent.com`)
-8. นำ Client ID ไปกรอกในช่องตั้งค่าบนหน้าเว็บคอนโซล หรือระบุไว้ใน `CONFIG.DEFAULT_CLIENT_ID` ในไฟล์ `app.js`
+## 3. การตั้งค่า Google Cloud Credentials & GitHub Pages
+1. เปิดใช้งาน **Google Sheets API** ใน Google Cloud Console และสร้าง **OAuth client ID (Web application)**
+2. เพิ่มโดเมนของเว็บในช่อง **Authorized JavaScript origins** (เช่น `https://suwansa-datraksa.github.io`)
+3. ระบุ Client ID ผ่านปุ่ม **`การเชื่อมต่อ (GIS)`** บนแดชบอร์ด หรือตั้งค่าเริ่มต้นใน `js/app.js`
+4. เข้าใช้งานเว็บออนไลน์บน GitHub Pages ได้ที่:
+   * แดชบอร์ด: `https://suwansa-datraksa.github.io/Pom_Grade/web-console/index.html`
+   * สร้างกระดาษคำตอบ: `https://suwansa-datraksa.github.io/Pom_Grade/web-console/template-generator.html`
 
 ---
 
-## 4. ขั้นตอนการ Deploy บน GitHub Pages
-
-1. Push โค้ดทั้งหมดขึ้น GitHub Repository
-2. ไปที่หน้า Repository บน GitHub > เมนู **Settings**
-3. เลือกแถบเมนูด้านซ้าย **Pages**
-4. ในส่วน **Build and deployment**:
-   - Source: **Deploy from a branch**
-   - Branch: เลือกกิ่ง `main` (หรือกิ่งที่ต้องการ) และเลือกโฟลเดอร์ `/web-console` หรือ root
-5. กด **Save**
-6. รอระบบ GitHub Actions ดำเนินการ Deploy (ประมาณ 1-2 นาที)
-7. เข้าใช้งานได้ทันทีผ่าน URL: `https://<your-username>.github.io/<repo-name>/web-console/`
-
----
-
-## 5. ความปลอดภัยและหลักการข้อมูล (Security Principles)
-- **Zero Middle-Tier Storage:** ไม่มีการบันทึกโทเค็นหรือข้อมูลคะแนนสอบของนักเรียนลงในเซิร์ฟเวอร์ภายนอก ข้อมูลทั้งหมดประมวลผลในหน่วยความจำ RAM ของเว็บเบราว์เซอร์เท่านั้น
-- **Read-Only Scopes:** สิทธิ์ที่ขอจากผู้ใช้จำกัดเฉพาะการอ่านชีต (`spreadsheets.readonly`) เท่านั้น ไม่สามารถแก้ไข ดัดแปลง หรือลบข้อมูลใดๆ ในสเปรดชีตได้
+## 4. ความปลอดภัย (Security Principles)
+* **Zero Middle-Tier Storage:** ไม่มีการจัดเก็บ Token หรือผลสอบนักเรียนบนเซิร์ฟเวอร์อื่น ข้อมูลประมวลผลใน RAM ของเบราว์เซอร์เท่านั้น
+* **Read-Only Scope:** ขอสิทธิ์เฉพาะ `https://www.googleapis.com/auth/spreadsheets.readonly` สำหรับหน้าแดชบอร์ด
 
 ---
 **จัดทำโดย ครูสุวรรณษา เดชรักษา**
-

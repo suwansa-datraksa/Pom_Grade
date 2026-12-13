@@ -47,6 +47,12 @@
       btnAuth: document.getElementById('btnAuth'),
       authBtnText: document.getElementById('authBtnText'),
       authBanner: document.getElementById('authBanner'),
+      btnOpenAuthModal: document.getElementById('btnOpenAuthModal'),
+      authModal: document.getElementById('authModal'),
+      btnCloseAuthModal: document.getElementById('btnCloseAuthModal'),
+      btnCloseAuthModalFooter: document.getElementById('btnCloseAuthModalFooter'),
+      btnResetClientId: document.getElementById('btnResetClientId'),
+      authStatusText: document.getElementById('authStatusText'),
       inputClientId: document.getElementById('inputClientId'),
       btnSaveClientId: document.getElementById('btnSaveClientId'),
       btnRefresh: document.getElementById('btnRefresh'),
@@ -92,6 +98,23 @@
   function setupEventListeners() {
     if (elements.btnAuth) {
       elements.btnAuth.addEventListener('click', handleAuthClick);
+    }
+    if (elements.btnOpenAuthModal) {
+      elements.btnOpenAuthModal.addEventListener('click', openAuthModal);
+    }
+    if (elements.btnCloseAuthModal) {
+      elements.btnCloseAuthModal.addEventListener('click', closeAuthModal);
+    }
+    if (elements.btnCloseAuthModalFooter) {
+      elements.btnCloseAuthModalFooter.addEventListener('click', closeAuthModal);
+    }
+    if (elements.btnResetClientId) {
+      elements.btnResetClientId.addEventListener('click', handleResetClientId);
+    }
+    if (elements.authModal) {
+      elements.authModal.addEventListener('click', (e) => {
+        if (e.target === elements.authModal) closeAuthModal();
+      });
     }
     if (elements.btnSaveClientId) {
       elements.btnSaveClientId.addEventListener('click', handleSaveClientId);
@@ -139,11 +162,11 @@
     window.PomGradeAuth.onAuthChange((signedIn, error) => {
       if (signedIn) {
         if (elements.authBtnText) elements.authBtnText.textContent = 'ออกจากระบบ';
-        if (elements.authBanner) elements.authBanner.style.display = 'none';
+        updateAuthModalStatus();
         loadData();
       } else {
         if (elements.authBtnText) elements.authBtnText.textContent = 'ลงชื่อเข้าใช้ Google';
-        if (elements.authBanner) elements.authBanner.style.display = 'block';
+        updateAuthModalStatus();
         if (error) {
           alert('เกิดข้อผิดพลาดในการยืนยันตัวตน Google: ' + error);
         }
@@ -162,6 +185,41 @@
     }
   }
 
+  function openAuthModal() {
+    if (elements.authModal) {
+      elements.authModal.classList.remove('hidden');
+      if (elements.inputClientId) elements.inputClientId.value = state.clientId;
+      updateAuthModalStatus();
+    }
+  }
+
+  function closeAuthModal() {
+    if (elements.authModal) {
+      elements.authModal.classList.add('hidden');
+    }
+  }
+
+  function handleResetClientId() {
+    state.clientId = CONFIG.DEFAULT_CLIENT_ID;
+    localStorage.removeItem('omr_client_id');
+    if (elements.inputClientId) {
+      elements.inputClientId.value = state.clientId;
+    }
+    window.PomGradeAuth.init(state.clientId, () => loadData());
+    updateAuthModalStatus();
+  }
+
+  function updateAuthModalStatus() {
+    if (!elements.authStatusText) return;
+    if (window.PomGradeAuth && window.PomGradeAuth.isSignedIn && window.PomGradeAuth.isSignedIn()) {
+      elements.authStatusText.textContent = '✅ เชื่อมต่อสำเร็จ (ลงชื่อเข้าใช้แล้ว)';
+      elements.authStatusText.style.color = '#166534';
+    } else {
+      elements.authStatusText.textContent = '⚪ ยังไม่ได้ลงชื่อเข้าใช้';
+      elements.authStatusText.style.color = '#64748B';
+    }
+  }
+
   function handleAuthClick() {
     if (window.PomGradeAuth.isSignedIn()) {
       window.PomGradeAuth.signOut();
@@ -171,12 +229,13 @@
   }
 
   function handleSaveClientId() {
-    const val = elements.inputClientId.value.trim();
+    const val = elements.inputClientId ? elements.inputClientId.value.trim() : '';
     if (val) {
       state.clientId = val;
       localStorage.setItem('omr_client_id', val);
       window.PomGradeAuth.init(state.clientId, () => loadData());
       window.PomGradeAuth.requestToken();
+      closeAuthModal();
     }
   }
 

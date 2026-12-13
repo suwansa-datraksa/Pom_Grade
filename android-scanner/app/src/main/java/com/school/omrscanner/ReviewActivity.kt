@@ -8,6 +8,7 @@ import androidx.lifecycle.lifecycleScope
 import com.google.android.material.appbar.MaterialToolbar
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.textfield.TextInputEditText
+import com.school.omrscanner.data.AnswerKeyManager
 import com.school.omrscanner.data.local.AppDatabase
 import com.school.omrscanner.data.local.ScanEntity
 import com.school.omrscanner.sync.SyncWorker
@@ -107,7 +108,7 @@ class ReviewActivity : AppCompatActivity() {
                 orientation = RadioGroup.HORIZONTAL
             }
 
-            val choices = listOf('A', 'B', 'C', 'D', 'E', '-')
+            val choices = listOf('A', 'B', 'C', 'D', 'E', 'F', '-')
             choices.forEach { choiceChar ->
                 val rb = RadioButton(this).apply {
                     text = choiceChar.toString()
@@ -133,9 +134,18 @@ class ReviewActivity : AppCompatActivity() {
 
     private fun saveAndSync() {
         val studentId = etStudentId.text.toString().trim()
-        if (studentId.length != 5 || !studentId.all { it.isDigit() }) {
-            Toast.makeText(this, "กรุณาระบุรหัสนักเรียนเป็นตัวเลข 5 หลัก", Toast.LENGTH_SHORT).show()
-            return
+        val isNoIdMode = (currentEntity?.scanMode == ScanEntity.MODE_NO_ID)
+
+        if (isNoIdMode) {
+            if (studentId.isEmpty()) {
+                Toast.makeText(this, "กรุณาระบุชื่อ/เลขแผ่นกำกับสำหรับโหมดไม่ใช้ ID", Toast.LENGTH_SHORT).show()
+                return
+            }
+        } else {
+            if (studentId.length != 5 || !studentId.all { it.isDigit() }) {
+                Toast.makeText(this, "กรุณาระบุรหัสนักเรียนเป็นตัวเลข 5 หลัก", Toast.LENGTH_SHORT).show()
+                return
+            }
         }
 
         val updatedAnswers = (1..questionAnswers.size).map { q ->
@@ -144,14 +154,22 @@ class ReviewActivity : AppCompatActivity() {
 
         // Check if any '?' or '*' remains
         val hasUncertain = updatedAnswers.contains('?') || updatedAnswers.contains('*')
-        val statusFlag = if (hasUncertain) "NEEDS_REVIEW" else "OK"
+        val statusFlag = when {
+            hasUncertain -> "NEEDS_REVIEW"
+            isNoIdMode -> "NO_ID_OK"
+            else -> "OK"
+        }
+        val examId = currentEntity?.examId ?: "EXAM_001"
+        val grade = AnswerKeyManager.gradeAnswers(this, examId, updatedAnswers, questionAnswers.size)
 
         lifecycleScope.launch(Dispatchers.IO) {
             val db = AppDatabase.getInstance(this@ReviewActivity)
-            db.scanDao().updateReview(
+            db.scanDao().updateReviewWithScore(
                 scanId = scanId,
                 studentCode = studentId,
                 answers = updatedAnswers,
+                score = grade.score,
+                maxScore = grade.maxScore,
                 status = statusFlag,
                 syncStatus = if (hasUncertain) 3 else 0 // 0: pending sync, 3: review needed
             )

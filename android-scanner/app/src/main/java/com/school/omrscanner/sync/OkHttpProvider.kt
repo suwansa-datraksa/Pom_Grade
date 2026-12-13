@@ -49,32 +49,31 @@ object OkHttpProvider {
             }
 
             // 2. Execute primary request
-            val response = chain.proceed(requestWithAuth)
+            var currentRequest = requestWithAuth
+            var response = chain.proceed(currentRequest)
 
-            // 3. Handle 302 / 307 / 308 Redirect preserving POST method & Bearer token
-            if (response.code == 302 || response.code == 307 || response.code == 308) {
-                val redirectUrl = response.header("Location")
-                if (!redirectUrl.isNullOrEmpty()) {
-                    response.close()
+            // 3. Handle 302 / 307 / 308 Redirects (up to 3 hops) preserving POST method & Bearer token
+            var hops = 0
+            while ((response.code == 302 || response.code == 307 || response.code == 308) && hops < 3) {
+                val redirectUrl = response.header("Location") ?: break
+                response.close()
 
-                    val newRequestBuilder = originalRequest.newBuilder()
-                        .url(redirectUrl)
+                val newRequestBuilder = currentRequest.newBuilder()
+                    .url(redirectUrl)
 
-                    // Retain Authorization Header
-                    val authHeader = requestWithAuth.header("Authorization")
-                    if (!authHeader.isNullOrEmpty()) {
-                        newRequestBuilder.header("Authorization", authHeader)
-                    }
-
-                    // Preserve POST method and request body
-                    if (originalRequest.method == "POST" && originalRequest.body != null) {
-                        newRequestBuilder.post(originalRequest.body!!)
-                    }
-
-                    newRequestBuilder.header("Content-Type", "application/json")
-
-                    return@Interceptor chain.proceed(newRequestBuilder.build())
+                val authHeader = requestWithAuth.header("Authorization")
+                if (!authHeader.isNullOrEmpty()) {
+                    newRequestBuilder.header("Authorization", authHeader)
                 }
+
+                if (originalRequest.method == "POST" && originalRequest.body != null) {
+                    newRequestBuilder.post(originalRequest.body!!)
+                    newRequestBuilder.header("Content-Type", "application/json")
+                }
+
+                currentRequest = newRequestBuilder.build()
+                response = chain.proceed(currentRequest)
+                hops++
             }
 
             response

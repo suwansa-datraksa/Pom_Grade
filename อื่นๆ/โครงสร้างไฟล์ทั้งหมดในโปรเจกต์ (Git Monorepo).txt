@@ -1,61 +1,62 @@
 Pom Grade/
+├── .github/workflows/deploy.yml          # CI/CD Automated Tests บน GitHub Actions (Node.js)
 ├── .gitignore
-├── README.md
+├── index.html                            # หน้า Redirect ไปยัง web-console/index.html + Favicon Pom Grade
+├── package.json                          # Dependencies สำหรับชุดทดสอบ Node.js (jspdf)
+├── PomGrade_v1.0.0_debug.apk             # ไฟล์ติดตั้ง Android APK พร้อมใช้ลงมือถือ (รุ่นล่าสุด)
+├── push_to_github.bat                    # สคริปต์ช่วย Push โค้ดขึ้น GitHub
+├── README.md                             # ภาพรวมระบบ Pom Grade ทั้ง 3 โมดูล
+├── run_all_tests.bat / run_all_tests.js  # ตัวรันทดสอบรวม 4 โมดูล (35/35 Tests Passed)
+├── server.js / เปิด_Web_Console.bat      # สคริปต์รันทดสอบ Web Console ในเครื่อง
+├── ส่งโค้ดขึ้น_GitHub.bat
+│
 ├── docs/
-│   └── architecture.md               # สถาปัตยกรรมระดับองค์กร v6 ฉบับสมบูรณ์ (เวกเตอร์ใช้ \overset{\rightharpoonup}{...})
+│   └── architecture.md                   # เอกสารสถาปัตยกรรมระบบ v6 ฉบับสมบูรณ์ (เวกเตอร์ใช้ \overset{\rightharpoonup}{...})
 │
-├── gas-backend/                      # [PHASE 1] Cloud Backend & Sheet Provisioning
-│   ├── Code.js                       # Apps Script V8 (doGet, doPost, loadScanIds_, provisionMultiRoomViews_)
-│   ├── appsscript.json               # Manifest (Execute as: USER_DEPLOYING / Access: MYSELF)
-│   ├── README.md                     # คู่มือ Deploy และคำสั่ง curl (--post302 + Bearer Token)
+├── gas-backend/                          # [PHASE 1] Google Apps Script Cloud Backend
+│   ├── Code.js                           # Apps Script V8 (Raw_Scans, NoID_Scans, Protected_Keys, keys/save_key, Room_XXX)
+│   ├── appsscript.json                   # Manifest (Execute as: USER_DEPLOYING / Access: MYSELF)
+│   ├── README.md                         # คู่มือ Deploy และคำสั่งทดสอบ curl
 │   └── tests/
-│       └── gas_backend.test.js       # Unit Test Suite จำลอง GAS (ผ่าน 9/9 ข้อ)
+│       └── gas_backend.test.js           # Unit Test Suite จำลอง GAS (12/12 Tests Passed)
 │
-├── android-app/                      # [PHASE 2] Pure Native Android OMR Scanner (Kotlin Only)
-│   ├── build.gradle.kts              # Gradle Build Script (Top-level)
-│   ├── settings.gradle.kts           # Module Settings
-│   ├── gradle.properties
-│   ├── gradle/libs.versions.toml     # Version Catalog (AGP 8.3, Kotlin 1.9, CameraX, Room, Retrofit)
-│   ├── README.md                     # คู่มือคอมไพล์และการทำงานของแอป
-│   └── app/
-│       ├── build.gradle.kts
-│       ├── proguard-rules.pro        # ProGuard / R8 Rules ป้องกัน Obfuscation ปัญหา Room/Gson
-│       └── src/main/
-│           ├── AndroidManifest.xml   # Camera, Internet, Access Network State
-│           ├── java/com/pomgrade/omr/
-│           │   ├── OmrApplication.kt                 # Application Class เชื่อมโยง Dependency
-│           │   ├── auth/GoogleAuthManager.kt         # Google Play Services Auth & OAuth Bearer Token
-│           │   ├── data/local/
-│           │   │   ├── AppDatabase.kt                # SQLite/Room Database
-│           │   │   ├── ScanDao.kt                    # Data Access Object
-│           │   │   └── ScanEntity.kt                 # Entity พร้อม scan_id UUID Deduplication
-│           │   ├── data/remote/
-│           │   │   ├── AuthInterceptor.kt            # แนบ Bearer Token + แก้ 302 Redirect Post Loss
-│           │   │   ├── GasApiService.kt              # Retrofit API Service
-│           │   │   └── GasScanPayload.kt             # DTO สำหรับส่ง Batch Data
-│           │   ├── data/repository/ScanRepository.kt # Single Source of Truth
-│           │   ├── omr/
-│           │   │   ├── Point2D.kt                    # เวกเตอร์ 2D รองรับคณิตศาสตร์เชิงเส้น
-│           │   │   ├── OmrConfig.kt                  # พิกัด Canonical Plane และเกณฑ์การตรวจ
-│           │   │   ├── FiducialDetector.kt           # ตรวจจับมาร์กเกอร์ 4 มุม
-│           │   │   ├── GeometryRectifier.kt          # Stage 1: Global 4-Corner Homography
-│           │   │   ├── TimingTrackInterpolator.kt    # Stage 2: Dual-sided Timing Track Interpolation
-│           │   │   ├── BubbleAnalyzer.kt             # วิเคราะห์ความเข้มวงกลม (Adaptive Thresholding)
-│           │   │   └── OmrProcessor.kt               # ไปป์ไลน์หลักเชื่อมโยง Stage 1 -> Stage 2 -> Score
-│           │   ├── sync/SyncWorker.kt                # WorkManager ซิงค์เบื้องหลังแบบ Exponential Backoff
-│           │   └── ui/
-│           │       ├── MainActivity.kt               # แดชบอร์ดสรุปยอดสแกนและสถานะซิงค์
-│           │       ├── ScannerActivity.kt            # หน้าจอสแกนสด CameraX + Feedback เสียง/สั่น
-│           │       ├── HistoryActivity.kt            # ตรวจสอบประวัติและสถานะซิงค์รายแผ่น
-│           │       ├── SettingsActivity.kt           # ตั้งค่า Exam ID, Backend URL, และเข้าสู่ระบบ Google
-│           │       └── components/ScannerOverlayView.kt # Custom View วาดกรอบเล็งและไฮไลต์มาร์กเกอร์
-│           └── res/
-│               ├── layout/ (activity_main, activity_scanner, activity_history, activity_settings, item_scan_history)
-│               ├── values/ (colors, strings, themes)
-│               └── drawable/ (bg_status_pill)
+├── android-scanner/                      # [รุ่นใช้งานจริง] Native Android OMR Scanner (Kotlin + OpenCV + CameraX)
+│   ├── README.md                         # คู่มือฟีเจอร์และการ Build APK
+│   ├── test_phase4_sync.js               # Unit Test จำลอง HTTP 302 Redirect & Room Sync (3/3 Passed)
+│   └── app/src/main/
+│       ├── AndroidManifest.xml           # สิทธิ์ Camera/Internet และไอคอน @mipmap/ic_launcher
+│       ├── java/com/school/omrscanner/
+│       │   ├── MainActivity.kt           # หน้าหลัก (ดึงเฉลย, สแกนใบเฉลย, เลือกโหมด ID / No-ID)
+│       │   ├── CameraActivity.kt         # กล้องกดปุ่มชัตเตอร์, ตรวจมุม 4 จุด, คิดคะแนนทันที
+│       │   ├── SettingsActivity.kt       # ตั้งค่า Exam ID, URL, Preset 20/40/60/80/100, Custom Layout, JSON Import
+│       │   ├── ReviewActivity.kt         # ตรวจทานแก้ไขคำตอบและคำนวณคะแนนใหม่
+│       │   ├── HistoryActivity.kt        # ประวัติการสแกน (รองรับโหมดปกติ และไม่ใช้ ID)
+│       │   ├── auth/GoogleAuthProvider.kt
+│       │   ├── data/
+│       │   │   ├── AnswerKeyManager.kt   # แคชเฉลย, คิดคะแนนทันที, ซิงค์เฉลยกับ Google Sheet
+│       │   │   └── local/ (AppDatabase v2 + MIGRATION_1_2, ScanDao, ScanEntity)
+│       │   ├── omr/ (MarkerDetector, TimingTrackDetector, ScanlineInterpolator, BubbleEvaluator, AnswerEncoder)
+│       │   ├── sync/ (OkHttpProvider, GasApiService, SyncWorker)
+│       │   ├── template/ (TemplateFactory, TemplateModel, TemplateValidator)
+│       │   └── ui/ScannerOverlayView.kt
+│       └── res/ (mipmap-*, drawable-nodpi/, layout/, raw/, values/, xml/)
 │
-└── web-console/                      # [PHASE 3] Static Web Management Console (GitHub Pages)
-    ├── index.html                    # แดชบอร์ด SPA พร้อม Google Identity Services (GIS)
-    ├── style.css                     # Light Theme คอนทราสต์สูง อ่านง่าย สบายตา
-    ├── app.js                        # GIS Token Client + Google Sheets API v4 In-Memory Fetcher
-    └── README.md                     # คู่มือการติดตั้งและ Deploy บน GitHub Pages
+├── android-app/                          # ซอร์สโค้ดต้นแบบ Android ระยะแรก (อ้างอิงโครงสร้างเริ่มต้น)
+│
+├── web-console/                          # [PHASE 2 & 3] Static Web Console & PDF Generator (GitHub Pages)
+│   ├── index.html                        # แดชบอร์ด SPA (GIS Pop-up Modal, KPIs, KR-20, Heatmap, CSV)
+│   ├── template-generator.html           # ระบบออกแบบกระดาษคำตอบ PDF A4 (1-4 คอลัมน์ สูงสุด 120 ข้อ) + Export JSON
+│   ├── style.css
+│   ├── favicon.png                       # Favicon โลโก้ Pom Grade
+│   ├── assets/icon.png                   # ไอคอน Pom Grade สำหรับเว็บ (512x512)
+│   ├── js/
+│   │   ├── app.js, auth.js, sheets-client.js, analytics.js
+│   │   ├── config.js                     # พิกัด Preset และสูตร Custom Layout (1-120 ข้อ)
+│   │   ├── pdf-generator.js              # ตัวสร้าง PDF + Export JSON
+│   │   └── thai-font.js                  # ฟอนต์ TH Sarabun ฝังใน PDF
+│   ├── tests/
+│   │   ├── test_pdf_generator.js         # ทดสอบ PDF & JSON Schema (13/13 Passed)
+│   │   └── test_analytics.js             # ทดสอบ KR-20 & Item Analysis (7/7 Passed)
+│   └── README.md
+│
+└── อื่นๆ/                                # คู่มือติดตั้งใช้งานจริงภาษาไทย (01 ถึง 05) และเอกสารอ้างอิง

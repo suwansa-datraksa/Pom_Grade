@@ -434,6 +434,93 @@ function runTests() {
     assert.strictEqual(healthRes.credit, 'จัดทำโดย ครูสุวรรณษา เดชรักษา');
   });
 
+  // Test Case H: Fetch answer keys via doGet?action=keys
+  runCase('Feature: doGet?action=keys returns Protected_Keys map', () => {
+    const keysRes = JSON.parse(context.doGet({ parameter: { action: 'keys' } }).getContent());
+    assert.strictEqual(keysRes.success, true);
+    assert.strictEqual(keysRes.action, 'keys');
+    assert.ok(keysRes.keys.EXAM_001, 'EXAM_001 key must be returned');
+    assert.strictEqual(keysRes.keys.EXAM_001.key, 'ABCDABCDABCDABCDABCD');
+  });
+
+  // Test Case I: Save and update answer key via doPost action=save_key
+  runCase('Feature: doPost action=save_key inserts and updates Protected_Keys', () => {
+    const insertEvent = {
+      postData: {
+        contents: JSON.stringify({
+          action: 'save_key',
+          exam_id: 'EXAM_SCAN_KEY',
+          key: 'ABCDABCD'
+        })
+      }
+    };
+    const resInsert = JSON.parse(context.doPost(insertEvent).getContent());
+    assert.strictEqual(resInsert.success, true);
+    assert.strictEqual(resInsert.updated, false);
+    assert.strictEqual(resInsert.total_questions, 8);
+
+    const updateEvent = {
+      postData: {
+        contents: JSON.stringify({
+          action: 'save_key',
+          exam_id: 'EXAM_SCAN_KEY',
+          key: 'DCBADCBAAA'
+        })
+      }
+    };
+    const resUpdate = JSON.parse(context.doPost(updateEvent).getContent());
+    assert.strictEqual(resUpdate.success, true);
+    assert.strictEqual(resUpdate.updated, true);
+    assert.strictEqual(resUpdate.total_questions, 10);
+
+    const keysRes = JSON.parse(context.doGet({ parameter: { action: 'keys', exam_id: 'EXAM_SCAN_KEY' } }).getContent());
+    assert.strictEqual(keysRes.keys.EXAM_SCAN_KEY.key, 'DCBADCBAAA');
+  });
+
+  // Test Case J: No-ID Scan Mode routes to separate NoID_Scans sheet & deduplicates
+  runCase('Feature: scan_mode NO_ID inserts into NoID_Scans, grades, and deduplicates', () => {
+    const rawBefore = mockSs.getSheetByName('Raw_Scans').getLastRow();
+    const noIdScan1 = 'noid_uuid_11111111';
+    const noIdEvent = {
+      postData: {
+        contents: JSON.stringify({
+          records: [
+            {
+              scan_id: noIdScan1,
+              exam_id: 'EXAM_001',
+              student_code: 'NOID-001',
+              device_id: 'pixel7_omr_unit_test',
+              scan_mode: 'NO_ID',
+              ans: 'ABCDABCDABCDABCDAAAA',
+              scanned_at: Date.now()
+            }
+          ]
+        })
+      }
+    };
+    const res1 = JSON.parse(context.doPost(noIdEvent).getContent());
+    assert.strictEqual(res1.success, true);
+    assert.strictEqual(res1.inserted, 1);
+    assert.strictEqual(res1.results[0].scan_mode, 'NO_ID');
+    assert.strictEqual(res1.results[0].flag, 'NO_ID_OK');
+    assert.strictEqual(res1.results[0].score, 17);
+    assert.strictEqual(res1.results[0].max_score, 20);
+
+    // Must NOT insert into Raw_Scans
+    assert.strictEqual(mockSs.getSheetByName('Raw_Scans').getLastRow(), rawBefore);
+
+    // Must exist in NoID_Scans
+    const noIdSheet = mockSs.getSheetByName('NoID_Scans');
+    assert.ok(noIdSheet, 'NoID_Scans sheet must exist');
+    assert.strictEqual(noIdSheet.getLastRow(), 2);
+
+    // Duplicate NO_ID scan_id must be suppressed
+    const resDup = JSON.parse(context.doPost(noIdEvent).getContent());
+    assert.strictEqual(resDup.inserted, 0);
+    assert.strictEqual(resDup.duplicates, 1);
+    assert.strictEqual(noIdSheet.getLastRow(), 2);
+  });
+
   console.log('\n-----------------------------------------------------------------');
   console.log(` SUMMARY: ${passedCount}/${totalCount} TESTS PASSED`);
   console.log('-----------------------------------------------------------------\n');

@@ -43,7 +43,16 @@ data class GasScanRecordItem(
     val ans: String,
 
     @SerializedName("scanned_at")
-    val scannedAt: Long
+    val scannedAt: Long,
+
+    @SerializedName("scan_mode")
+    val scanMode: String = "WITH_ID",
+
+    @SerializedName("score")
+    val score: Double? = null,
+
+    @SerializedName("total_questions")
+    val totalQuestions: Int? = null
 )
 
 data class GasBatchResponse(

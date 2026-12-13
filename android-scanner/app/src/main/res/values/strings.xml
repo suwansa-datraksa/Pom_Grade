@@ -10,18 +10,27 @@
     <string name="title_settings">การตั้งค่าระบบ</string>
 
     <!-- Scanner Prompts -->
-    <string name="scanner_align_hint">วางมุมกระดาษคำตอบทั้ง 4 จุดให้อยู่ในกรอบ</string>
-    <string name="scanner_fiducials_found">ตรวจพบจุดมุมครบ 4 จุด กำลังประมวลผล…</string>
+    <string name="scanner_align_hint">วางมุมกระดาษคำตอบทั้ง 4 จุดให้อยู่ในกรอบ แล้วกดปุ่มถ่าย</string>
+    <string name="scanner_fiducials_found">✓ พบจุดมุมครบ 4 จุด — กดปุ่มถ่ายด้านล่างได้เลย!</string>
     <string name="scanner_processing">กำลังวิเคราะห์ผลการฝนข้อสอบ…</string>
     <string name="scanner_success">บันทึกคะแนนเรียบร้อยแล้ว!</string>
+    <string name="btn_capture_shutter">กดถ่ายเพื่อสแกน</string>
+    <string name="btn_capture_key_shutter">กดถ่ายใบเฉลย</string>
 
     <!-- Dialogs & Buttons -->
-    <string name="btn_start_scan">เริ่มสแกนข้อสอบ</string>
+    <string name="btn_start_scan">เริ่มสแกนข้อสอบ (กล้องกดถ่าย)</string>
+    <string name="btn_fetch_key">ดึงเฉลยจาก Sheet</string>
+    <string name="btn_scan_key">สแกนใบเฉลย</string>
     <string name="btn_view_history">ดูประวัติการสแกน</string>
     <string name="btn_sync_now">ซิงค์ข้อมูลกับคลาวด์</string>
     <string name="btn_sign_in_google">ลงชื่อเข้าใช้ Google Account</string>
     <string name="btn_save">บันทึกการตั้งค่า</string>
     <string name="btn_cancel">ยกเลิก</string>
+
+    <!-- Scan Modes -->
+    <string name="title_scan_mode">โหมดการสแกน (Scan Mode)</string>
+    <string name="mode_with_id_label">1. สแกนตามรหัส ID นักเรียน (ปกติ -> แท็บ Raw_Scans)</string>
+    <string name="mode_no_id_label">2. สแกนแบบไม่ฝนรหัส ID (แยกเก็บ -> แท็บ NoID_Scans)</string>
 
     <!-- Status -->
     <string name="sync_status_pending">รอซิงค์</string>

@@ -6,12 +6,13 @@
 ---
 
 ## 1. ภาพรวมระบบ (System Overview)
-ส่วนประกอบคลาวด์แบ็กเอนด์ของระบบ **Hybrid OMR Exam System** พัฒนาขึ้นบน Google Apps Script (V8 Runtime) ทำงานประสานกับ Google Sheets ในลักษณะ Data Lake / Ledger แบบ Append-Only:
-- **`Raw_Scans`**: จัดเก็บประวัติการส่งผลการตรวจข้อสอบทั้งหมด ป้องกันข้อมูลซ้ำซ้อนด้วย `scan_id` (UUIDv4) ผ่านอัลกอริทึม Bounded Window Query (5,000 แถวล่าสุด)
-- **`Exams`**: ตารางคลังข้อสอบและเฉลยคำตอบ (Answer Keys)
-- **`Students`**: ทะเบียนรายชื่อนักเรียนและห้องเรียน
-- **`Room_XXX`**: ชีตแสดงผลคะแนนรายห้องเรียน สร้างขึ้นอัตโนมัติตามห้องเรียนที่พบใน `Students` พร้อมสูตรคำนวณแบบ Real-time (`XLOOKUP` ค้นหาจากล่างขึ้นบน `search_mode = -1`) ดึงผลสอบล่าสุดของนักเรียนแต่ละคนทันทีที่มีการสแกน
-- **`Index`**: หน้าแดชบอร์ดสรุปภาพรวมผลการสอบของทุกห้องเรียน (จำนวนผู้เข้าสอบ, ขาดสอบ, ค่าเฉลี่ย, สูงสุด, ต่ำสุด, อัตราการสอบผ่าน)
+ส่วนประกอบคลาวด์แบ็กเอนด์ของระบบ **Pom Grade (Hybrid OMR Exam System)** พัฒนาขึ้นบน Google Apps Script (V8 Runtime) ทำงานประสานกับ Google Sheets ในลักษณะ Append-Only Ledger:
+- **`Raw_Scans`**: จัดเก็บประวัติการส่งผลสแกนโหมดปกติ (มีรหัสนักเรียน 5 หลัก) ป้องกันข้อมูลซ้ำซ้อนด้วย `scan_id` ผ่าน Bounded Window Query (5,000 แถวล่าสุด)
+- **`NoID_Scans`**: จัดเก็บผลสแกนโหมด **ไม่ฝนรหัส ID** แยกต่างหากจาก `Raw_Scans` โดยใช้เลขแผ่นกำกับ (`NOID-001`, ...) และยังคำนวณคะแนนจากเฉลยให้อัตโนมัติ
+- **`Protected_Keys`**: ตารางรหัสชุดข้อสอบ (`ExamID`), เฉลย (`Key`), ค่าน้ำหนักคะแนน (`Weights`), และจำนวนข้อ (`TotalQ`) — รองรับทั้งการแก้ไขในชีตโดยตรง และการอ่าน/บันทึกผ่าน API จากแอปมือถือ
+- **`Students`**: ทะเบียนรายชื่อนักเรียน รหัส 5 หลัก ห้องเรียน และเลขที่
+- **`Room_XXX`**: ชีตแสดงผลคะแนนรายห้องเรียน สร้างขึ้นอัตโนมัติตามห้องเรียนที่พบใน `Students` พร้อมสูตรคำนวณ Real-time (`FILTER` / `MAP` / `LAMBDA`) ดึงผลสอบล่าสุดของนักเรียนทุกคน
+- **`Index`**: หน้าแดชบอร์ดสรุปภาพรวมผลการสอบของทุกห้องเรียน (จำนวนนักเรียน, ส่งแล้ว, ขาดสอบ, คะแนนเฉลี่ย)
 
 ---
 
@@ -22,7 +23,7 @@ gas-backend/
 ├── appsscript.json      # การตั้งค่าสิทธิ์และความปลอดภัย (Execute as: USER_DEPLOYING / Access: MYSELF)
 ├── README.md            # คู่มือการติดตั้ง การ Deploy และคำสั่งทดสอบ curl
 └── tests/
-    └── gas_backend.test.js  # ชุดทดสอบ Unit Test ครอบคลุม 4 Acceptance Criteria
+    └── gas_backend.test.js  # ชุดทดสอบ Unit Test ครบทุกฟีเจอร์ (12/12 Passed)
 ```
 
 ---
@@ -286,6 +287,24 @@ curl --location --post302 \
 }
 ```
 
+### 5.7 การดึงเฉลยและบันทึกเฉลยผ่าน API (`keys` / `save_key`) และโหมดไม่ใช้ ID (`NO_ID`)
+- **ดึงเฉลยข้อสอบ (`GET ?action=keys`):**
+  ```bash
+  curl -L -X GET "https://script.google.com/macros/s/<DEPLOYMENT_ID>/exec?action=keys"
+  ```
+- **บันทึกหรืออัปเดตเฉลยลงแท็บ `Protected_Keys` (`POST action=save_key`):**
+  ```bash
+  curl --location --post302 --request POST "https://script.google.com/macros/s/<DEPLOYMENT_ID>/exec" \
+    --header "Content-Type: application/json" \
+    --data '{"action":"save_key","exam_id":"EXAM_001","key":"ABCDABCDABCDABCDABCD"}'
+  ```
+- **ส่งผลสแกนโหมดไม่ฝนรหัส ID (`scan_mode: "NO_ID"` -> แท็บ `NoID_Scans`):**
+  ```bash
+  curl --location --post302 --request POST "https://script.google.com/macros/s/<DEPLOYMENT_ID>/exec" \
+    --header "Content-Type: application/json" \
+    --data '{"records":[{"scan_id":"noid_uuid_11111111","exam_id":"EXAM_001","student_code":"NOID-001","device_id":"DEV_01","scan_mode":"NO_ID","ans":"ABCDABCDABCDABCDAAAA","scanned_at":1731500000000}]}'
+  ```
+
 ---
 
 ## 6. การทดสอบแบบ Unit Test ในเครื่อง (Local Unit Testing)
@@ -293,11 +312,13 @@ curl --location --post302 \
 ```bash
 node gas-backend/tests/gas_backend.test.js
 ```
-ชุดทดสอบจะทำการทดสอบ Acceptance Criteria ทั้ง 4 ข้อ:
+ชุดทดสอบจะทำการทดสอบครบทั้ง **12 กรณีทดสอบ**:
 1. การบันทึกข้อมูล Scan แบบกลุ่มที่ถูกต้องลงใน `Raw_Scans`
 2. การคัดกรองข้อมูลซ้ำตาม `scan_id` ผ่าน Bounded Window Query
-3. การสร้างหน้า `Index` และแท็บห้องเรียน `Room_XXX` อัตโนมัติ พร้อมสูตรคำนวณ `XLOOKUP`
+3. การสร้างหน้า `Index` และแท็บห้องเรียน `Room_XXX` อัตโนมัติ พร้อมสูตรคำนวณ
 4. การปฏิเสธคำขอที่ไม่ถูกต้อง (Bad Format / Unknown Exam)
+5. การดึงเฉลยผ่าน `doGet?action=keys` และการบันทึก/อัปเดตเฉลยผ่าน `doPost action=save_key`
+6. การแยกบันทึกผลสแกนโหมด `NO_ID` ลงในแท็บ `NoID_Scans` และตรวจจับข้อมูลซ้ำ
 
 ---
 **จัดทำโดย ครูสุวรรณษา เดชรักษา**

@@ -114,6 +114,200 @@
                 android:layout_marginVertical="16dp"
                 android:background="@color/divider" />
 
+            <!-- Sheet Preset & Answer Key -->
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="รูปแบบกระดาษคำตอบและเฉลย"
+                android:textColor="@color/primary"
+                android:textSize="14sp"
+                android:textStyle="bold" />
+
+            <RadioGroup
+                android:id="@+id/rgTemplatePreset"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:orientation="vertical">
+
+                <RadioButton
+                    android:id="@+id/rbPreset20"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="20 ข้อ (4 ตัวเลือก, 1 คอลัมน์)" />
+
+                <RadioButton
+                    android:id="@+id/rbPreset40"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:checked="true"
+                    android:text="40 ข้อ (4 ตัวเลือก, 2 คอลัมน์ — แนะนำ)" />
+
+                <RadioButton
+                    android:id="@+id/rbPreset40_5C"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="40 ข้อ (5 ตัวเลือก, 2 คอลัมน์)" />
+
+                <RadioButton
+                    android:id="@+id/rbPreset60"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="60 ข้อ (4 ตัวเลือก, 2 คอลัมน์ความหนาแน่นสูง)" />
+
+                <RadioButton
+                    android:id="@+id/rbPreset80"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="80 ข้อ (4 ตัวเลือก, 4 คอลัมน์)" />
+
+                <RadioButton
+                    android:id="@+id/rbPreset100"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="100 ข้อ (4 ตัวเลือก, 4 คอลัมน์)" />
+
+                <RadioButton
+                    android:id="@+id/rbPresetCustom"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="✨ กำหนดเองแบบอิสระ (Custom Layout)" />
+
+                <RadioButton
+                    android:id="@+id/rbPresetJson"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="📂 ใช้ไฟล์พิกัด JSON ที่นำเข้าจากเว็บ" />
+            </RadioGroup>
+
+            <!-- Collapsible Custom Layout Parameters -->
+            <LinearLayout
+                android:id="@+id/llCustomLayoutBox"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:background="#F1F5F9"
+                android:orientation="vertical"
+                android:padding="12dp"
+                android:visibility="gone">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="🛠️ ตั้งค่ากำหนดเอง (1–120 ข้อ, 2–6 ตัวเลือก, 1–4 คอลัมน์)"
+                    android:textColor="@color/primary"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:orientation="horizontal">
+
+                    <com.google.android.material.textfield.TextInputLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginEnd="6dp"
+                        android:layout_weight="1"
+                        android:hint="จำนวนข้อ (1-120)">
+
+                        <com.google.android.material.textfield.TextInputEditText
+                            android:id="@+id/etCustomQuestions"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:inputType="number"
+                            android:text="50" />
+                    </com.google.android.material.textfield.TextInputLayout>
+
+                    <com.google.android.material.textfield.TextInputLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginEnd="6dp"
+                        android:layout_weight="1"
+                        android:hint="ตัวเลือก (2-6)">
+
+                        <com.google.android.material.textfield.TextInputEditText
+                            android:id="@+id/etCustomChoices"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:inputType="number"
+                            android:text="4" />
+                    </com.google.android.material.textfield.TextInputLayout>
+
+                    <com.google.android.material.textfield.TextInputLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:hint="คอลัมน์ (1-4)">
+
+                        <com.google.android.material.textfield.TextInputEditText
+                            android:id="@+id/etCustomColumns"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:inputType="number"
+                            android:text="2" />
+                    </com.google.android.material.textfield.TextInputLayout>
+                </LinearLayout>
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:text="ระบุจำนวนข้อ / ตัวเลือก / คอลัมน์ ให้ตรงกับหน้าเว็บ ระบบคำนวณพิกัดอัตโนมัติ"
+                    android:textColor="@color/on_surface_muted"
+                    android:textSize="11sp" />
+            </LinearLayout>
+
+            <!-- Collapsible JSON Import Box -->
+            <LinearLayout
+                android:id="@+id/llJsonImportBox"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:background="#EFF6FF"
+                android:orientation="vertical"
+                android:padding="12dp"
+                android:visibility="gone">
+
+                <TextView
+                    android:id="@+id/tvImportedJsonStatus"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="ยังไม่ได้นำเข้าไฟล์ JSON"
+                    android:textColor="@color/on_surface"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnImportTemplateJson"
+                    style="@style/Widget.Material3.Button.OutlinedButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="44dp"
+                    android:layout_marginTop="8dp"
+                    android:text="📂 เลือกไฟล์ template_coords_*.json"
+                    app:cornerRadius="8dp" />
+            </LinearLayout>
+
+            <com.google.android.material.textfield.TextInputLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:hint="เฉลยข้อสอบ (เช่น ABCDABCD... โดย A=ก, B=ข, C=ค, D=ง)">
+
+                <com.google.android.material.textfield.TextInputEditText
+                    android:id="@+id/etAnswerKey"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:inputType="textCapCharacters" />
+            </com.google.android.material.textfield.TextInputLayout>
+
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:layout_marginVertical="16dp"
+                android:background="@color/divider" />
+
             <!-- Feedback Options -->
             <TextView
                 android:layout_width="wrap_content"

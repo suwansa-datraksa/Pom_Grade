@@ -16,6 +16,7 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.school.omrscanner.MainActivity
+import com.school.omrscanner.SettingsActivity
 import com.school.omrscanner.auth.GoogleAuthProvider
 import com.school.omrscanner.data.local.AppDatabase
 import com.school.omrscanner.data.local.ScanDao
@@ -43,7 +44,7 @@ class SyncWorker(
 ) : CoroutineWorker(appContext, workerParams) {
 
     companion object {
-        const val DEFAULT_GAS_URL = "https://script.google.com/macros/s/AKfycbwOTILtFa1B5FHuaK7GtsQS6nQ0SaA1WBF627L0re3OZsWfOCdlcesDXlGRT7NjM21boA/exec"
+        const val DEFAULT_GAS_URL = "https://script.google.com/macros/s/AKfycbzZZA0oQaQ7CWnclf9Hs4tK4h8SQTDUHhkzBYUTlGupEPBZLItCYxmOvuV4zyDrLBUIIg/exec"
         private const val WORK_NAME = "PomGradeScanSyncWork"
         private const val NOTIFICATION_CHANNEL_ID = "pom_grade_sync_channel"
         private const val NOTIFICATION_ID = 2001
@@ -71,9 +72,7 @@ class SyncWorker(
     }
 
     override suspend fun doWork(): Result {
-        val prefs = applicationContext.getSharedPreferences("pom_grade_prefs", Context.MODE_PRIVATE)
-        val backendUrl = prefs.getString("gas_backend_url", DEFAULT_GAS_URL)
-            ?.takeIf { it.isNotBlank() } ?: DEFAULT_GAS_URL
+        val backendUrl = SettingsActivity.resolveBackendUrl(applicationContext)
 
         val db = AppDatabase.getInstance(applicationContext)
         val dao = db.scanDao()
@@ -115,13 +114,17 @@ class SyncWorker(
 
         // 4. Map entities to payload
         val batchItems = pendingScans.map { s ->
+            val isNoId = (s.scanMode == ScanEntity.MODE_NO_ID)
             GasScanRecordItem(
                 scanId = s.scanId,
                 examId = s.examId,
                 studentCode = s.studentCode,
                 deviceId = s.deviceId,
                 ans = s.answers,
-                scannedAt = s.scannedAt
+                scannedAt = s.scannedAt,
+                scanMode = s.scanMode,
+                score = if (isNoId && s.maxScore > 0) s.score else null,
+                totalQuestions = if (isNoId && s.maxScore > 0) s.maxScore.toInt() else null
             )
         }
 
@@ -146,6 +149,9 @@ class SyncWorker(
                     body.results.forEach { r ->
                         if (r.result == "ACCEPTED" || r.result == "DUPLICATE") {
                             acceptedIds.add(r.scanId)
+                            if (r.result == "ACCEPTED" && r.score != null && r.maxScore != null) {
+                                dao.updateScore(r.scanId, r.score.toDouble(), r.maxScore.toDouble())
+                            }
                         } else {
                             rejectedIds.add(r.scanId)
                         }

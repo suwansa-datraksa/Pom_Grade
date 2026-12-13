@@ -60,6 +60,9 @@ data class ScanEntity(
     @ColumnInfo(name = "flag")
     val flag: String = "OK",
 
+    @ColumnInfo(name = "scan_mode")
+    val scanMode: String = MODE_WITH_ID,
+
     @ColumnInfo(name = "created_at")
     val createdAt: Long = System.currentTimeMillis()
 ) {
@@ -71,5 +74,8 @@ data class ScanEntity(
         const val STATUS_SYNCED = 1
         const val STATUS_REJECTED = 2
         const val STATUS_REVIEW_NEEDED = 3
+
+        const val MODE_WITH_ID = "WITH_ID"
+        const val MODE_NO_ID = "NO_ID"
     }
 }

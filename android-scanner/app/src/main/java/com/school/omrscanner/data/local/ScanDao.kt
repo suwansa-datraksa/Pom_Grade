@@ -45,6 +45,15 @@ interface ScanDao {
     @Query("UPDATE scans SET sync_status = :syncStatus, answers = :answers, student_code = :studentCode, flag = :status WHERE scan_id = :scanId")
     suspend fun updateReview(scanId: String, studentCode: String, answers: String, status: String, syncStatus: Int)
 
+    @Query("UPDATE scans SET sync_status = :syncStatus, answers = :answers, student_code = :studentCode, score = :score, max_score = :maxScore, flag = :status WHERE scan_id = :scanId")
+    suspend fun updateReviewWithScore(scanId: String, studentCode: String, answers: String, score: Double, maxScore: Double, status: String, syncStatus: Int)
+
+    @Query("UPDATE scans SET score = :score, max_score = :maxScore WHERE scan_id = :scanId")
+    suspend fun updateScore(scanId: String, score: Double, maxScore: Double)
+
+    @Query("SELECT COUNT(*) FROM scans WHERE exam_id = :examId AND scan_mode = 'NO_ID'")
+    suspend fun getNoIdCountForExam(examId: String): Int
+
     @Query("SELECT * FROM scans ORDER BY scanned_at DESC")
     fun getAllScansFlow(): Flow<List<ScanEntity>>
 

@@ -21,6 +21,7 @@ var CONFIG = {
     EXAMS: 'Exams',
     STUDENTS: 'Students',
     RAW_SCANS: 'Raw_Scans',
+    NO_ID_SCANS: 'NoID_Scans',
     INDEX: 'Index',
     ROOM_PREFIX: 'Room_'
   },
@@ -40,6 +41,7 @@ const SHEET_KEYS = CONFIG.SHEETS.KEYS;
 const SHEET_EXAMS = CONFIG.SHEETS.EXAMS;
 const SHEET_STUDENTS = CONFIG.SHEETS.STUDENTS;
 const SHEET_SCANS = CONFIG.SHEETS.RAW_SCANS;
+const SHEET_NO_ID_SCANS = CONFIG.SHEETS.NO_ID_SCANS;
 const SHEET_INDEX = CONFIG.SHEETS.INDEX;
 
 const MAX_RECORDS = 200;
@@ -47,6 +49,10 @@ const MAX_BODY_CHARS = 250000;
 const SCAN_HEADERS = [
   'ScanID', 'ScannedAt', 'ReceivedAt', 'DeviceID', 'ExamID',
   'StudentCode', 'Score', 'MaxScore', 'Answers', 'Status'
+];
+const NO_ID_SCAN_HEADERS = [
+  'ScanID', 'ScannedAt', 'ReceivedAt', 'DeviceID', 'ExamID',
+  'SheetLabel', 'Score', 'MaxScore', 'Answers', 'Status'
 ];
 const TEXT_COLS = [1, 2, 3, 4, 5, 6, 9, 10]; // Columns requiring Plain text format
 
@@ -85,6 +91,26 @@ function doGet(e) {
         seeded: seeded,
         result: provResult,
         credit: CONFIG.CREDIT_FOOTER
+      });
+    }
+
+    if (action === 'keys' || action === 'get_keys') {
+      const allKeys = loadKeys_(ss);
+      const reqExamId = (e && e.parameter && e.parameter.exam_id) ? String(e.parameter.exam_id).trim() : '';
+      let resultKeys = allKeys;
+      if (reqExamId) {
+        resultKeys = {};
+        if (allKeys[reqExamId]) {
+          resultKeys[reqExamId] = allKeys[reqExamId];
+        }
+      }
+      return json_({
+        status: 'SUCCESS',
+        success: true,
+        action: 'keys',
+        keys: resultKeys,
+        credit: CONFIG.CREDIT_FOOTER,
+        timestamp: new Date().toISOString()
       });
     }
 
@@ -135,8 +161,14 @@ function doPost(e) {
       return json_({ status: 'SUCCESS', success: true, result: provResult, credit: CONFIG.CREDIT_FOOTER });
     }
 
+    // Save or update an answer key in Protected_Keys via POST (from mobile key scanner or settings)
+    if (payload.action === 'save_key') {
+      return handleSaveKey_(ss, payload);
+    }
+
     // Check exam_id requirement
     const batchExamId = payload.exam_id ? String(payload.exam_id).trim() : '';
+    const batchScanMode = payload.scan_mode ? String(payload.scan_mode).trim().toUpperCase() : 'WITH_ID';
 
     // Normalize records collection: accepts either payload.records or payload.scans
     let records = [];
@@ -161,6 +193,7 @@ function doPost(e) {
         device_id: s.device_id || batchDeviceId,
         score: s.score,
         total_questions: s.total_questions,
+        scan_mode: s.scan_mode || (s.no_id ? 'NO_ID' : batchScanMode),
         ans: Array.isArray(s.answers) ? s.answers.join('') : (s.answers || s.ans || ''),
         scanned_at: s.scanned_at ? (typeof s.scanned_at === 'number' ? s.scanned_at : new Date(s.scanned_at).getTime()) : Date.now()
       }));
@@ -181,9 +214,15 @@ function doPost(e) {
     const studentsMap = loadStudentsMap_(ss);
     const scansSheet = getScansSheet_(ss);
     const seen = loadScanIds_(scansSheet);
+
+    const hasNoIdRecords = records.some(r => String((r && (r.scan_mode || (r.no_id ? 'NO_ID' : ''))) || 'WITH_ID').trim().toUpperCase() === 'NO_ID');
+    const noIdSheet = hasNoIdRecords ? getNoIdScansSheet_(ss) : null;
+    const seenNoId = noIdSheet ? loadScanIds_(noIdSheet) : null;
+
     const receivedAt = new Date().toISOString();
 
     const rows = [];
+    const noIdRows = [];
     const results = [];
     let insertedCount = 0;
     let duplicateCount = 0;
@@ -198,7 +237,11 @@ function doPost(e) {
         continue;
       }
 
-      const isDup = (seen instanceof Set) ? seen.has(id) : !!seen[id];
+      const scanMode = String((r && (r.scan_mode || (r.no_id ? 'NO_ID' : ''))) || 'WITH_ID').trim().toUpperCase();
+      const isNoId = (scanMode === 'NO_ID');
+      const targetSeen = isNoId ? seenNoId : seen;
+
+      const isDup = (targetSeen instanceof Set) ? targetSeen.has(id) : !!targetSeen[id];
       if (isDup) {
         duplicateCount++;
         results.push({ scan_id: id, result: 'DUPLICATE' });
@@ -211,14 +254,21 @@ function doPost(e) {
       const ans = String(r.ans || '').trim();
       const scannedAtNum = Number(r.scanned_at) || Date.now();
 
-      if (!RE_EXAM.test(examId) || !RE_STUDENT.test(student) || !RE_ID.test(deviceId) || !isFinite(scannedAtNum)) {
-        results.push({ scan_id: id, result: 'REJECTED', reason: 'BAD_FORMAT' });
-        continue;
+      if (isNoId) {
+        if (!RE_EXAM.test(examId) || !RE_ID.test(deviceId) || !isFinite(scannedAtNum)) {
+          results.push({ scan_id: id, result: 'REJECTED', reason: 'BAD_FORMAT' });
+          continue;
+        }
+      } else {
+        if (!RE_EXAM.test(examId) || !RE_STUDENT.test(student) || !RE_ID.test(deviceId) || !isFinite(scannedAtNum)) {
+          results.push({ scan_id: id, result: 'REJECTED', reason: 'BAD_FORMAT' });
+          continue;
+        }
       }
 
       // Check exam registration
       const k = keys[examId];
-      if (!k) {
+      if (!k && !isNoId) {
         results.push({ scan_id: id, result: 'REJECTED', reason: 'UNKNOWN_EXAM' });
         if (records.length === 1) {
           return json_({
@@ -233,13 +283,22 @@ function doPost(e) {
       }
 
       let score = 0;
-      let maxScore = k.totalQuestions || k.key.length;
+      let maxScore = k ? (k.totalQuestions || k.key.length) : ans.length;
 
       // Server-side grading or client score
-      if (r.score !== undefined && r.total_questions !== undefined) {
+      if (k && k.key && k.key.length > 0 && (r.score === undefined || r.score === null)) {
+        maxScore = 0;
+        for (let q = 0; q < k.key.length; q++) {
+          const w = (k.weights && k.weights[q] !== undefined) ? k.weights[q] : 1;
+          maxScore += w;
+          if (q < ans.length && ans.charAt(q).toUpperCase() === k.key.charAt(q).toUpperCase()) {
+            score += w;
+          }
+        }
+      } else if (r.score !== undefined && r.score !== null) {
         score = Number(r.score);
-        maxScore = Number(r.total_questions);
-      } else if (k.key && k.key.length > 0) {
+        maxScore = Number(r.total_questions || (k ? k.totalQuestions : ans.length));
+      } else if (k && k.key && k.key.length > 0) {
         maxScore = 0;
         for (let q = 0; q < k.key.length; q++) {
           const w = (k.weights && k.weights[q] !== undefined) ? k.weights[q] : 1;
@@ -250,43 +309,78 @@ function doPost(e) {
         }
       }
 
-      let flag = 'OK';
-      if (ans.indexOf('?') !== -1) {
-        flag = 'NEEDS_REVIEW';
-      } else if (studentsMap.size > 0 && !studentsMap.has(student)) {
-        flag = 'UNKNOWN_STUDENT';
-      }
-
-      if (seen instanceof Set) {
-        seen.add(id);
-      } else {
-        seen[id] = true;
-      }
-
       const scannedIso = new Date(scannedAtNum).toISOString();
 
-      rows.push([
-        id,
-        scannedIso,
-        receivedAt,
-        deviceId,
-        examId,
-        student,
-        score,
-        maxScore,
-        ans,
-        flag
-      ]);
+      if (isNoId) {
+        const sheetLabel = student || ('NOID-' + id.substring(0, 6));
+        const flag = (ans.indexOf('?') !== -1) ? 'NEEDS_REVIEW' : 'NO_ID_OK';
 
-      insertedCount++;
-      insertedIds.push(id);
-      results.push({
-        scan_id: id,
-        result: 'ACCEPTED',
-        score: score,
-        max_score: maxScore,
-        flag: flag
-      });
+        if (seenNoId instanceof Set) {
+          seenNoId.add(id);
+        } else {
+          seenNoId[id] = true;
+        }
+
+        noIdRows.push([
+          id,
+          scannedIso,
+          receivedAt,
+          deviceId,
+          examId,
+          sheetLabel,
+          score,
+          maxScore,
+          ans,
+          flag
+        ]);
+
+        insertedCount++;
+        insertedIds.push(id);
+        results.push({
+          scan_id: id,
+          result: 'ACCEPTED',
+          scan_mode: 'NO_ID',
+          score: score,
+          max_score: maxScore,
+          flag: flag
+        });
+      } else {
+        let flag = 'OK';
+        if (ans.indexOf('?') !== -1) {
+          flag = 'NEEDS_REVIEW';
+        } else if (studentsMap.size > 0 && !studentsMap.has(student)) {
+          flag = 'UNKNOWN_STUDENT';
+        }
+
+        if (seen instanceof Set) {
+          seen.add(id);
+        } else {
+          seen[id] = true;
+        }
+
+        rows.push([
+          id,
+          scannedIso,
+          receivedAt,
+          deviceId,
+          examId,
+          student,
+          score,
+          maxScore,
+          ans,
+          flag
+        ]);
+
+        insertedCount++;
+        insertedIds.push(id);
+        results.push({
+          scan_id: id,
+          result: 'ACCEPTED',
+          score: score,
+          max_score: maxScore,
+          flag: flag
+        });
+      }
     }
 
     if (rows.length > 0) {
@@ -299,6 +393,15 @@ function doPost(e) {
 
       // Ensure multi-room views
       provisionMultiRoomViews_(ss, studentsMap);
+    }
+
+    if (noIdRows.length > 0 && noIdSheet) {
+      const startNoId = noIdSheet.getLastRow() + 1;
+      TEXT_COLS.forEach(function (c) {
+        noIdSheet.getRange(startNoId, c, noIdRows.length, 1).setNumberFormat('@');
+      });
+      noIdSheet.getRange(startNoId, 1, noIdRows.length, NO_ID_SCAN_HEADERS.length).setValues(noIdRows);
+      SpreadsheetApp.flush();
     }
 
     return json_({
@@ -339,6 +442,79 @@ function getScansSheet_(ss) {
     TEXT_COLS.forEach(c => sh.getRange(1, c, 1, 1).setNumberFormat('@'));
   }
   return sh;
+}
+
+function getNoIdScansSheet_(ss) {
+  let sh = ss.getSheetByName(SHEET_NO_ID_SCANS);
+  if (!sh) {
+    sh = ss.insertSheet(SHEET_NO_ID_SCANS);
+    sh.appendRow(NO_ID_SCAN_HEADERS);
+    TEXT_COLS.forEach(c => sh.getRange(1, c, 1, 1).setNumberFormat('@'));
+  }
+  return sh;
+}
+
+function handleSaveKey_(ss, payload) {
+  const examId = String(payload.exam_id || '').trim();
+  const key = String(payload.key || payload.answer_key || '').trim().toUpperCase();
+  const weightsRaw = String(payload.weights || '').trim();
+
+  if (!RE_EXAM.test(examId) || !key || !/^[A-Za-z0-9]+$/.test(key)) {
+    return json_({
+      status: 'BAD_REQUEST',
+      success: false,
+      error: 'ERR_BAD_FORMAT',
+      message: 'Valid exam_id and alphanumeric answer key are required',
+      credit: CONFIG.CREDIT_FOOTER
+    });
+  }
+
+  let keysSh = ss.getSheetByName(SHEET_KEYS) || ss.getSheetByName(SHEET_EXAMS);
+  if (!keysSh) {
+    keysSh = ss.insertSheet(SHEET_KEYS);
+  }
+  if (keysSh.getLastRow() === 0) {
+    keysSh.appendRow(['ExamID', 'Key', 'Weights', 'TotalQ']);
+  }
+
+  const defaultWeights = key.split('').map(function () { return '1'; }).join(',');
+  const finalWeights = weightsRaw || defaultWeights;
+
+  const lastRow = keysSh.getLastRow();
+  let updated = false;
+  if (lastRow >= 2) {
+    const existingIds = keysSh.getRange(2, 1, lastRow - 1, 1).getValues();
+    for (let i = 0; i < existingIds.length; i++) {
+      if (String(existingIds[i][0]).trim() === examId) {
+        const targetRow = i + 2;
+        keysSh.getRange(targetRow, 1, 1, 2).setNumberFormat('@');
+        keysSh.getRange(targetRow, 2, 1, 3).setValues([[key, finalWeights, key.length]]);
+        updated = true;
+        break;
+      }
+    }
+  }
+
+  if (!updated) {
+    const newRow = lastRow + 1;
+    keysSh.getRange(newRow, 1, 1, 2).setNumberFormat('@');
+    keysSh.getRange(newRow, 1, 1, 4).setValues([[examId, key, finalWeights, key.length]]);
+  }
+
+  SpreadsheetApp.flush();
+
+  return json_({
+    status: 'SUCCESS',
+    success: true,
+    action: 'save_key',
+    exam_id: examId,
+    key: key,
+    weights: finalWeights,
+    total_questions: key.length,
+    updated: updated,
+    credit: CONFIG.CREDIT_FOOTER,
+    synced_at: new Date().toISOString()
+  });
 }
 
 /**
@@ -383,7 +559,7 @@ function loadKeys_(ss) {
           weights = parsed;
         }
       }
-      map[examId] = { key: key, weights: weights, totalQuestions: key.length };
+      map[examId] = { key: key, weights: weights, weightsRaw: wRaw, totalQuestions: key.length };
     }
   }
 

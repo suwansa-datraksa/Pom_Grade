@@ -4,11 +4,13 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Pom Grade — ระบบออกแบบและสร้างกระดาษคำตอบ OMR</title>
+  <link rel="icon" type="image/png" href="favicon.png">
+  <link rel="apple-touch-icon" href="assets/icon.png">
 
   <!-- Google Fonts: Sarabun & Inter -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Sarabun:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Sarabun:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
 
   <!-- jsPDF Library -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
@@ -22,7 +24,7 @@
   <header class="app-header">
     <div class="header-container">
       <div class="brand-group">
-        <div class="brand-icon">📐</div>
+        <div class="brand-icon" style="padding:0;overflow:hidden;"><img src="assets/icon.png" alt="Pom Grade" style="width:100%;height:100%;object-fit:cover;"></div>
         <div>
           <h1 class="brand-title">Pom Grade</h1>
           <p class="brand-subtitle">ระบบออกแบบกระดาษคำตอบและส่งออกพิกัด OMR อัจฉริยะ (Architecture v6)</p>
@@ -70,10 +72,22 @@
           <div class="form-group">
             <label for="selectPreset">รูปแบบกระดาษคำตอบ (Preset Layout)</label>
             <select id="selectPreset" class="select-dropdown w-full">
-              <option value="20_QUESTIONS_4_CHOICES">20 ข้อ (4 ตัวเลือก: A, B, C, D) — คอลัมน์เดี่ยว</option>
-              <option value="40_QUESTIONS_4_CHOICES" selected>40 ข้อ (4 ตัวเลือก: A, B, C, D) — 2 คอลัมน์ (แนะนำ)</option>
-              <option value="60_QUESTIONS_4_CHOICES">60 ข้อ (4 ตัวเลือก: A, B, C, D) — 2 คอลัมน์ความหนาแน่นสูง</option>
-              <option value="40_QUESTIONS_5_CHOICES">40 ข้อ (5 ตัวเลือก: A, B, C, D, E) — 2 คอลัมน์</option>
+              <optgroup label="🇹🇭 รูปแบบตัวเลือกภาษาไทย (ก, ข, ค, ง...)">
+                <option value="40_QUESTIONS_4_CHOICES_TH" selected>40 ข้อ (4 ตัวเลือก: ก, ข, ค, ง) — 2 คอลัมน์ (แนะนำสำหรับ รร.ไทย)</option>
+                <option value="100_QUESTIONS_4_CHOICES_TH">100 ข้อ (4 ตัวเลือก: ก, ข, ค, ง) — 4 คอลัมน์ (แนะนำสำหรับ 100 ข้อ)</option>
+                <option value="80_QUESTIONS_4_CHOICES_TH">80 ข้อ (4 ตัวเลือก: ก, ข, ค, ง) — 4 คอลัมน์</option>
+                <option value="20_QUESTIONS_4_CHOICES_TH">20 ข้อ (4 ตัวเลือก: ก, ข, ค, ง) — คอลัมน์เดี่ยว</option>
+                <option value="60_QUESTIONS_4_CHOICES_TH">60 ข้อ (4 ตัวเลือก: ก, ข, ค, ง) — 2 คอลัมน์ความหนาแน่นสูง</option>
+                <option value="40_QUESTIONS_5_CHOICES_TH">40 ข้อ (5 ตัวเลือก: ก, ข, ค, ง, จ) — 2 คอลัมน์</option>
+              </optgroup>
+              <optgroup label="🌐 รูปแบบตัวเลือกภาษาอังกฤษ (A, B, C, D...)">
+                <option value="40_QUESTIONS_4_CHOICES">40 ข้อ (4 ตัวเลือก: A, B, C, D) — 2 คอลัมน์ (สากล)</option>
+                <option value="100_QUESTIONS_4_CHOICES">100 ข้อ (4 ตัวเลือก: A, B, C, D) — 4 คอลัมน์ (100 ข้อ สากล)</option>
+                <option value="80_QUESTIONS_4_CHOICES">80 ข้อ (4 ตัวเลือก: A, B, C, D) — 4 คอลัมน์</option>
+                <option value="20_QUESTIONS_4_CHOICES">20 ข้อ (4 ตัวเลือก: A, B, C, D) — คอลัมน์เดี่ยว</option>
+                <option value="60_QUESTIONS_4_CHOICES">60 ข้อ (4 ตัวเลือก: A, B, C, D) — 2 คอลัมน์</option>
+                <option value="40_QUESTIONS_5_CHOICES">40 ข้อ (5 ตัวเลือก: A, B, C, D, E) — 2 คอลัมน์</option>
+              </optgroup>
               <option value="CUSTOM">✨ กำหนดเองแบบอิสระ (Custom Layout)...</option>
             </select>
           </div>
@@ -82,22 +96,33 @@
           <div id="customControlsBox" style="display: none; margin-bottom: 16px; padding: 14px 16px; background: #F1F5F9; border: 1px solid #CBD5E1; border-radius: 10px;">
             <div style="font-size: 13px; font-weight: 700; color: #1E3A8A; margin-bottom: 10px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px;">
               <span>🛠️ กำหนดโครงสร้างกระดาษคำตอบอิสระ</span>
-              <span class="badge" id="customLiveSummaryBadge" style="background: #DBEAFE; color: #1E40AF; font-size: 11px;">50 ข้อ | 4 ตัวเลือก | 2 คอลัมน์</span>
+              <span class="badge" id="customLiveSummaryBadge" style="background: #DBEAFE; color: #1E40AF; font-size: 11px;">100 ข้อ | 4 ตัวเลือก (ก, ข, ค, ง) | 4 คอลัมน์</span>
             </div>
             
-            <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px;">
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 10px;">
               <div class="form-group" style="margin-bottom: 0;">
-                <label for="customQuestions" style="font-size: 12px; font-weight: 600;">จำนวนข้อ (1-100)</label>
-                <input type="number" id="customQuestions" class="input-text" min="1" max="100" value="50" style="padding: 7px 10px; font-size: 13px;">
+                <label for="customQuestions" style="font-size: 12px; font-weight: 600;">จำนวนข้อสอบ (1-120 ข้อ)</label>
+                <input type="number" id="customQuestions" class="input-text" min="1" max="120" value="100" style="padding: 7px 10px; font-size: 13px;">
               </div>
               
               <div class="form-group" style="margin-bottom: 0;">
-                <label for="customChoices" style="font-size: 12px; font-weight: 600;">จำนวนตัวเลือก</label>
+                <label for="customChoiceType" style="font-size: 12px; font-weight: 600;">ภาษาตัวเลือก</label>
+                <select id="customChoiceType" class="select-dropdown" style="padding: 7px 10px; font-size: 13px;">
+                  <option value="TH" selected>ภาษาไทย (ก, ข, ค, ง...)</option>
+                  <option value="EN">ภาษาอังกฤษ (A, B, C, D...)</option>
+                  <option value="NUM">ตัวเลข (1, 2, 3, 4...)</option>
+                </select>
+              </div>
+            </div>
+
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
+              <div class="form-group" style="margin-bottom: 0;">
+                <label for="customChoices" style="font-size: 12px; font-weight: 600;">จำนวนตัวเลือกต่อข้อ</label>
                 <select id="customChoices" class="select-dropdown" style="padding: 7px 10px; font-size: 13px;">
-                  <option value="3">3 ตัวเลือก (A-C)</option>
-                  <option value="4" selected>4 ตัวเลือก (A-D)</option>
-                  <option value="5">5 ตัวเลือก (A-E)</option>
-                  <option value="6">6 ตัวเลือก (A-F)</option>
+                  <option value="3">3 ตัวเลือก</option>
+                  <option value="4" selected>4 ตัวเลือก</option>
+                  <option value="5">5 ตัวเลือก</option>
+                  <option value="6">6 ตัวเลือก</option>
                 </select>
               </div>
               
@@ -105,14 +130,15 @@
                 <label for="customColumns" style="font-size: 12px; font-weight: 600;">จำนวนคอลัมน์</label>
                 <select id="customColumns" class="select-dropdown" style="padding: 7px 10px; font-size: 13px;">
                   <option value="1">1 คอลัมน์</option>
-                  <option value="2" selected>2 คอลัมน์</option>
+                  <option value="2">2 คอลัมน์</option>
                   <option value="3">3 คอลัมน์</option>
+                  <option value="4" selected>4 คอลัมน์ (แนะนำสำหรับ 80-120 ข้อ)</option>
                 </select>
               </div>
             </div>
             
             <div style="margin-top: 10px; font-size: 11px; color: #475569; line-height: 1.4;" id="customLayoutDescription">
-              ระบบจัดวางอัตโนมัติ: ความสูงแถว 6.88 mm | วงกลมตัวเลือก 2.3 mm | พอดีหน้า A4 100%
+              ระบบจัดวางอัตโนมัติ: ความสูงแถว 6.20 mm | วงกลมตัวเลือก 1.9 mm | พอดีหน้า A4 100%
             </div>
           </div>
 
@@ -123,7 +149,8 @@
               <li><strong>ขนาดกระดาษ:</strong> A4 (210 x 297 mm) มาตราส่วน 100%</li>
               <li><strong>Corner Fiducials:</strong> มุมบนซ้ายขนาด 14x14 mm (ระบุทิศทางกระดาษ) และอีก 3 มุมขนาด 8x8 mm</li>
               <li><strong>Dual-Sided Timing Tracks:</strong> บาร์ซ้าย 5.0x1.6 mm | บาร์ขวา 3.0x1.6 mm ตรงกึ่งกลางแถว</li>
-              <li><strong>รหัสนักเรียน:</strong> ตารางฝนรหัส 5 หลัก (0-9)</li>
+              <li><strong>รหัสนักเรียน:</strong> ตารางฝนรหัส 5 หลัก (0-9) พร้อมช่องเขียนตัวเลขด้านบน</li>
+              <li><strong>ข้อมูลผู้เข้าสอบ:</strong> ช่องเขียนชื่อ-สกุล, ชั้น, เลขที่, ห้อง, วันที่ และตัวอย่างการฝน</li>
               <li><strong>ขอบวงกลมตัวเลือก:</strong> สีเทากลาง <code>#666666</code> หนา 0.25 mm</li>
             </ul>
           </div>
@@ -190,6 +217,7 @@
     </div>
   </footer>
 
+  <script src="js/thai-font.js"></script>
   <script src="js/config.js"></script>
   <script src="js/pdf-generator.js"></script>
   <script>
@@ -204,6 +232,7 @@
       // Custom Controls
       const customControlsBox = document.getElementById('customControlsBox');
       const customQuestions = document.getElementById('customQuestions');
+      const customChoiceType = document.getElementById('customChoiceType');
       const customChoices = document.getElementById('customChoices');
       const customColumns = document.getElementById('customColumns');
       const customLiveSummaryBadge = document.getElementById('customLiveSummaryBadge');
@@ -223,16 +252,18 @@
         const options = { examId, examTitle, schoolName, presetKey };
 
         if (presetKey === 'CUSTOM') {
-          const qCount = Math.max(1, Math.min(100, parseInt(customQuestions.value, 10) || 50));
-          const cCount = Math.max(3, Math.min(6, parseInt(customChoices.value, 10) || 4));
-          const colCount = Math.max(1, Math.min(3, parseInt(customColumns.value, 10) || 2));
+          const qCount = Math.max(1, Math.min(120, parseInt(customQuestions.value, 10) || 100));
+          const cCount = Math.max(2, Math.min(6, parseInt(customChoices.value, 10) || 4));
+          const colCount = Math.max(1, Math.min(4, parseInt(customColumns.value, 10) || 4));
+          const choiceType = customChoiceType ? customChoiceType.value : 'TH';
 
-          const customConfig = TEMPLATE_CONFIG.createCustomPreset(qCount, cCount, colCount);
+          const customConfig = TEMPLATE_CONFIG.createCustomPreset(qCount, cCount, colCount, choiceType);
           options.customConfig = customConfig;
 
           // Update UI badge & description
           if (customLiveSummaryBadge) {
-            customLiveSummaryBadge.textContent = `${qCount} ข้อ | ${cCount} ตัวเลือก | ${colCount} คอลัมน์`;
+            const sampleChoiceStr = customConfig.choices.join(', ');
+            customLiveSummaryBadge.textContent = `${qCount} ข้อ | ${cCount} ตัวเลือก (${sampleChoiceStr}) | ${colCount} คอลัมน์`;
           }
           if (customLayoutDescription) {
             const rowsPerCol = Math.ceil(qCount / colCount);
@@ -302,8 +333,38 @@
         line.setAttribute('stroke-width', '0.3');
         svg.appendChild(line);
 
-        // 3. Student ID Bubbles
-        meta.student_id_matrix.columns.forEach(col => {
+        // 3. Student ID Card Container & Write-in Header
+        const studentIdCard = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+        studentIdCard.innerHTML = `
+          <!-- Card border & background -->
+          <rect x="26" y="33" width="44" height="68" rx="2" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="0.3" />
+          <!-- Header bar -->
+          <rect x="26" y="33" width="44" height="6" rx="2" fill="#F1F5F9" />
+          <line x1="26" y1="39" x2="70" y2="39" stroke="#CBD5E1" stroke-width="0.3" />
+          <text x="48" y="37.2" font-size="2.7" font-weight="bold" text-anchor="middle" fill="#1E3A8A">รหัสนักเรียน (STUDENT ID)</text>
+          
+          <!-- Instructions -->
+          <text x="48" y="41.5" font-size="1.8" text-anchor="middle" fill="#64748B">เขียนเลข 5 หลัก แล้วฝนวงกลมด้านล่าง</text>
+        `;
+        svg.appendChild(studentIdCard);
+
+        // Draw 5 write-in boxes and 5 columns of bubbles
+        meta.student_id_matrix.columns.forEach((col, colIdx) => {
+          const colX = col[0].x_mm;
+
+          // Write-in box
+          const writeBox = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+          writeBox.setAttribute('x', (colX - 2.8).toFixed(1));
+          writeBox.setAttribute('y', '42.5');
+          writeBox.setAttribute('width', '5.6');
+          writeBox.setAttribute('height', '5.5');
+          writeBox.setAttribute('rx', '0.5');
+          writeBox.setAttribute('fill', '#FFFFFF');
+          writeBox.setAttribute('stroke', '#94A3B8');
+          writeBox.setAttribute('stroke-width', '0.25');
+          svg.appendChild(writeBox);
+
+          // Bubbles 0 to 9
           col.forEach(b => {
             const circle = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
             circle.setAttribute('cx', b.x_mm);
@@ -324,6 +385,63 @@
             svg.appendChild(txt);
           });
         });
+
+        // 3.1 Student Information & Handwriting Box (ชื่อ-สกุล, ชั้น, เลขที่, ห้อง, วันที่)
+        const infoGroup = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+        infoGroup.innerHTML = `
+          <!-- Card border & background -->
+          <rect x="72" y="33" width="122" height="68" rx="2" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="0.3" />
+          <!-- Header bar -->
+          <rect x="72" y="33" width="122" height="6" rx="2" fill="#F1F5F9" />
+          <line x1="72" y1="39" x2="194" y2="39" stroke="#CBD5E1" stroke-width="0.3" />
+          <text x="75" y="37.2" font-size="3.0" font-weight="bold" fill="#1E3A8A">ข้อมูลผู้เข้าสอบ (STUDENT INFORMATION)</text>
+
+          <!-- Field 1: ชื่อ - สกุล -->
+          <text x="75" y="46.5" font-size="2.9" font-weight="bold" fill="#0F172A">ชื่อ - สกุล (Name):</text>
+          <line x1="102" y1="47.5" x2="190" y2="47.5" stroke="#94A3B8" stroke-width="0.25" stroke-dasharray="1 1" />
+
+          <!-- Field 2: ชั้น & เลขที่ -->
+          <text x="75" y="55" font-size="2.9" font-weight="bold" fill="#0F172A">ชั้น (Grade):</text>
+          <line x1="94" y1="56" x2="130" y2="56" stroke="#94A3B8" stroke-width="0.25" stroke-dasharray="1 1" />
+          
+          <text x="136" y="55" font-size="2.9" font-weight="bold" fill="#0F172A">เลขที่ (No.):</text>
+          <line x1="154" y1="56" x2="190" y2="56" stroke="#94A3B8" stroke-width="0.25" stroke-dasharray="1 1" />
+
+          <!-- Field 3: ห้อง & วันที่ -->
+          <text x="75" y="63.5" font-size="2.9" font-weight="bold" fill="#0F172A">ห้อง (Room):</text>
+          <line x1="94" y1="64.5" x2="130" y2="64.5" stroke="#94A3B8" stroke-width="0.25" stroke-dasharray="1 1" />
+          
+          <text x="136" y="63.5" font-size="2.9" font-weight="bold" fill="#0F172A">วันที่ (Date):</text>
+          <line x1="154" y1="64.5" x2="190" y2="64.5" stroke="#94A3B8" stroke-width="0.25" stroke-dasharray="1 1" />
+
+          <!-- Sub-divider line -->
+          <line x1="72" y1="70" x2="194" y2="70" stroke="#CBD5E1" stroke-width="0.3" />
+
+          <!-- Instructions -->
+          <text x="75" y="75" font-size="2.3" font-weight="600" fill="#64748B">คำชี้แจง: ใช้ดินสอ 2B หรือปากกาดำ ฝนให้ดำเต็มวงกลม (ห้ามพับหรือทำให้กระดาษยับ)</text>
+
+          <!-- Guide Bubbles -->
+          <!-- Correct -->
+          <circle cx="80" cy="83" r="1.9" fill="#000000" />
+          <text x="83.5" y="83.8" font-size="2.3" font-weight="bold" fill="#166534">ถูกต้อง (OK)</text>
+
+          <!-- Incorrect X -->
+          <circle cx="114" cy="83" r="1.9" fill="#FFFFFF" stroke="#666666" stroke-width="0.25" />
+          <line x1="112.7" y1="81.7" x2="115.3" y2="84.3" stroke="#DC2626" stroke-width="0.35" />
+          <line x1="112.7" y1="84.3" x2="115.3" y2="81.7" stroke="#DC2626" stroke-width="0.35" />
+          <text x="117.5" y="83.8" font-size="2.2" fill="#991B1B">ผิด</text>
+
+          <!-- Incorrect Slash -->
+          <circle cx="144" cy="83" r="1.9" fill="#FFFFFF" stroke="#666666" stroke-width="0.25" />
+          <line x1="142.7" y1="84.3" x2="145.3" y2="81.7" stroke="#DC2626" stroke-width="0.35" />
+          <text x="147.5" y="83.8" font-size="2.2" fill="#991B1B">ผิด</text>
+
+          <!-- Incorrect Dot -->
+          <circle cx="174" cy="83" r="1.9" fill="#FFFFFF" stroke="#666666" stroke-width="0.25" />
+          <circle cx="174" cy="83" r="0.6" fill="#DC2626" />
+          <text x="177.5" y="83.8" font-size="2.2" fill="#991B1B">ผิด</text>
+        `;
+        svg.appendChild(infoGroup);
 
         // 4. Timing Tracks (Left: 5x1.6 mm, Right: 3x1.6 mm)
         meta.timing_tracks.left_bars.forEach(b => {
@@ -353,9 +471,9 @@
             // Render question number beside the first bubble
             const isDense = firstOpt.radius_mm < 2.1;
             const qNum = document.createElementNS('http://www.w3.org/2000/svg', 'text');
-            qNum.setAttribute('x', (firstOpt.x_mm - (isDense ? 4.5 : 5.5)).toFixed(1));
+            qNum.setAttribute('x', (firstOpt.x_mm - (isDense ? 3.2 : 5.0)).toFixed(1));
             qNum.setAttribute('y', (firstOpt.y_mm + (isDense ? 0.7 : 0.9)).toFixed(1));
-            qNum.setAttribute('font-size', isDense ? '2.1' : '2.5');
+            qNum.setAttribute('font-size', isDense ? '1.9' : '2.5');
             qNum.setAttribute('font-weight', 'bold');
             qNum.setAttribute('text-anchor', 'end');
             qNum.setAttribute('fill', '#1E3A8A');
@@ -378,6 +496,7 @@
             t.setAttribute('x', opt.x_mm);
             t.setAttribute('y', opt.y_mm + (isDense ? 0.7 : 0.9));
             t.setAttribute('font-size', isDense ? '2.0' : '2.4');
+            t.setAttribute('font-family', 'Sarabun, Inter, sans-serif');
             t.setAttribute('text-anchor', 'middle');
             t.setAttribute('fill', '#555555');
             t.textContent = opt.choice;
@@ -431,7 +550,7 @@
 
         if (validation.valid) {
           const firstQ = metadata.questions[0];
-          const choiceStr = firstQ ? firstQ.options.map(o => o.choice).join(', ') : 'A-D';
+          const choiceStr = firstQ ? firstQ.options.map(o => o.choice).join(', ') : 'ก, ข, ค, ง';
           const numCols = metadata.questions.length > 0 ? (metadata.questions[metadata.questions.length - 1].column_index + 1) : 1;
 
           validationBox.className = 'validation-box success';
@@ -442,7 +561,7 @@
               <li>Other Fiducials: 8x8 mm (ครบทั้ง 3 มุม)</li>
               <li>Left Timing Bars: 5.0x1.6 mm (ตรงกึ่งกลางแถว ${metadata.timing_tracks.left_bars.length} แถว)</li>
               <li>Right Timing Bars: 3.0x1.6 mm (ตรงกึ่งกลางแถว ${metadata.timing_tracks.right_bars.length} แถว)</li>
-              <li>Student ID Matrix: 5 หลัก ครบทุกตำแหน่ง</li>
+              <li>Student ID Matrix: 5 หลัก ครบทุกตำแหน่ง พร้อมช่องเขียนตัวเลข</li>
               <li>Questions: ${metadata.questions.length} ข้อ ตัวเลือก [${choiceStr}] (${numCols} คอลัมน์)</li>
             </ul>
           `;
@@ -458,7 +577,7 @@
       });
 
       // Event listeners for real-time preview updates
-      [inputExamId, inputExamTitle, inputSchoolName, selectPreset, customQuestions, customChoices, customColumns].forEach(el => {
+      [inputExamId, inputExamTitle, inputSchoolName, selectPreset, customQuestions, customChoiceType, customChoices, customColumns].forEach(el => {
         if (el) {
           el.addEventListener('input', updatePreview);
           el.addEventListener('change', updatePreview);

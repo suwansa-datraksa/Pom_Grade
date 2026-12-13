@@ -1,4 +1,6 @@
-# Native Android OMR Scanner (`android-app`)
+# Native Android OMR Scanner (`android-app` — ต้นแบบระยะแรก)
+
+> **[หมายเหตุ]:** โปรเจกต์ Android รุ่นใช้งานจริงและคอมไพล์ `PomGrade_v1.0.0_debug.apk` ล่าสุดย้ายไปอยู่ที่โฟลเดอร์ [`android-scanner/`](../android-scanner/README.md) แล้ว (โฟลเดอร์นี้คงไว้เป็นเอกสารอ้างอิงสถาปัตยกรรมระยะแรก)
 
 > **ระบบตรวจข้อสอบ OMR ความแม่นยำสูงระดับอุตสาหกรรม (Architecture v6)**  
 > **Pure Native Android (Kotlin only) — ไม่ใช้ iOS, Flutter หรือ WebView**  

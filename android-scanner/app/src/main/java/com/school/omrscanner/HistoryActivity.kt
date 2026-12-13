@@ -100,8 +100,13 @@ class HistoryActivity : AppCompatActivity() {
             private val tvScanUuid: TextView = itemView.findViewById(R.id.tvScanUuid)
 
             fun bind(scan: ScanEntity) {
-                tvStudentId.text = "รหัส: ${scan.studentCode}"
-                tvScore.text = "${scan.score.toInt()} / ${scan.maxScore.toInt()}"
+                tvStudentId.text = if (scan.scanMode == ScanEntity.MODE_NO_ID) {
+                    "⚡ ไม่ใช้ ID (${scan.studentCode})"
+                } else {
+                    "🆔 รหัส: ${scan.studentCode}"
+                }
+                val pct = if (scan.maxScore > 0) ((scan.score / scan.maxScore) * 100).toInt() else 0
+                tvScore.text = "${scan.score.toInt()} / ${scan.maxScore.toInt()} ($pct%)"
                 val dateFormat = java.text.SimpleDateFormat("dd/MM/yyyy HH:mm:ss", java.util.Locale.getDefault())
                 tvScannedAt.text = dateFormat.format(java.util.Date(scan.scannedAt))
                 tvScanUuid.text = "ID: ${scan.scanId}"
