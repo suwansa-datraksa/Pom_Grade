@@ -59,7 +59,12 @@ class MockRange {
     return this;
   }
 
+  getValue() {
+    return this.getValues()[0][0];
+  }
+
   setNumberFormat() { return this; }
+  setDataValidation() { return this; }
   merge() { return this; }
   setFontWeight() { return this; }
   setFontSize() { return this; }
@@ -558,6 +563,57 @@ function runTests() {
     assert.strictEqual(resScan.success, true);
     assert.strictEqual(resScan.inserted, 1);
     assert.strictEqual(resScan.results[0].score, 20);
+  });
+
+  // Test Case L: Normalized TEXT formula in Room_XXX, header repair, Exams sync, and authoritative server re-grading
+  runCase('Feature: Normalized TEXT formula in Room_XXX, header repair, Exams sync, and authoritative re-grading', () => {
+    const studSh = mockSs.getSheetByName('Students');
+    studSh.getRange(1, 1, 1, 4).setValues([['StudentID', 'Prefix', 'FullName', 'Room']]);
+
+    const keysSh = mockSs.getSheetByName('Protected_Keys');
+    keysSh.getRange(1, 4, 1, 1).setValue('');
+
+    const examsSh = mockSs.insertSheet('Exams');
+    examsSh.appendRow(['ExamID', 'Subject', 'ExamDate']);
+
+    const provRes = context.provisionMultiRoomViews_(mockSs);
+    assert.strictEqual(provRes.status, 'SUCCESS');
+
+    const repairedStudHdr = studSh.getRange(1, 1, 1, 4).getValues()[0];
+    assert.deepStrictEqual(repairedStudHdr, ['StudentID', 'Name', 'Classroom', 'SeatNo']);
+
+    const repairedKeysD1 = keysSh.getRange(1, 4, 1, 1).getValues()[0][0];
+    assert.strictEqual(repairedKeysD1, 'TotalQ');
+
+    assert.ok(examsSh.getLastRow() >= 2, 'Exams sheet must sync ExamIDs from Protected_Keys');
+
+    const roomSheet = mockSs.getSheetByName('Room_ม.5-1');
+    const d3Formula = String(roomSheet.getRange('D3').getValues()[0][0]);
+    assert.ok(
+      d3Formula.includes('TEXT(Raw_Scans!F$2:F, "00000") = TEXT(sid, "00000")'),
+      'Room D3 formula must normalize 5-digit text on both sides'
+    );
+
+    // Authoritative server-side re-grading: full-length 20-char ans overrides stale client score=5
+    const authGradeEvent = {
+      postData: {
+        contents: JSON.stringify({
+          records: [{
+            scan_id: 'auth_grade_uuid_01',
+            exam_id: 'EXAM_001',
+            student_code: '10001',
+            device_id: 'pixel7_omr_unit_test',
+            score: 5,
+            total_questions: 20,
+            ans: 'ABCDABCDABCDABCDABCD',
+            scanned_at: Date.now()
+          }]
+        })
+      }
+    };
+    const resAuth = JSON.parse(context.doPost(authGradeEvent).getContent());
+    assert.strictEqual(resAuth.success, true);
+    assert.strictEqual(resAuth.results[0].score, 20);
   });
 
   console.log('\n-----------------------------------------------------------------');

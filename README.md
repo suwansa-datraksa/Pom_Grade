@@ -22,7 +22,7 @@
    * ไฟล์ติดตั้งพร้อมใช้งาน: `PomGrade_v1.0.0_debug.apk` (มาพร้อมไอคอน Pom Grade)
 
 2. **`web-console/` (เว็บคอนโซล & เครื่องมือสร้างกระดาษคำตอบ — Static Web / GitHub Pages):**
-   * **หน้าแดชบอร์ด (`index.html`):** เชื่อมต่อ Google Sheets API v4 แบบ Read-Only ในหน่วยความจำผ่าน Google Identity Services (GIS) ในรูปแบบหน้าต่าง Pop-up การเชื่อมต่อ, แสดงผล KPI, ค่า KR-20, Item Analysis (`p`, `D`), Question Heatmap และส่งออก CSV
+   * **หน้าแดชบอร์ด (`index.html`):** เชื่อมต่อ Google Sheets API v4 แบบ Read-Only ในหน่วยความจำผ่าน Google Identity Services (GIS) ในรูปแบบหน้าต่าง Pop-up (เลือกชุดข้อสอบล่าสุดให้อัตโนมัติ), แสดงกลุ่มรหัสที่ยังไม่ลงทะเบียน (`UNKNOWN_STUDENT`), แท็บ **`ผลสแกนไม่ใช้รหัส ID (NoID_Scans)`** + Export CSV, Heatmap, ค่า KR-20 และ Item Analysis (`p`, `D`, ตัวลวง **`A–F`**)
    * **เครื่องมือสร้างกระดาษคำตอบ PDF (`template-generator.html`):** สร้างไฟล์ PDF A4 มาตราส่วน 100% พร้อม **ฟอนต์ภาษาไทย TH Sarabun ในตัว** ช่องกรอกชื่อ-สกุล/ชั้น/เลขที่/ห้อง/วันที่ ตารางฝนรหัส 5 หลัก ตัวเลือกภาษาไทย (`ก, ข, ค, ง, จ, ฉ`), อังกฤษ (`A-F`), ตัวเลข (`1-6`), Preset สูงสุด **100 ข้อ (4 คอลัมน์)**, โหมด **Custom Layout (1–120 ข้อ)** และปุ่มส่งออกไฟล์พิกัด JSON
    * หน้าเว็บออนไลน์: [https://suwansa-datraksa.github.io/Pom_Grade/](https://suwansa-datraksa.github.io/Pom_Grade/)
 
@@ -42,7 +42,7 @@ Pom Grade/
 ├── package.json
 ├── PomGrade_v1.0.0_debug.apk         # ไฟล์ติดตั้ง Android APK ล่าสุด (มีไอคอนและฟีเจอร์ครบชุด)
 ├── README.md
-├── run_all_tests.js                  # ตัวรันชุดทดสอบรวม 4 โมดูล (36/36 Tests)
+├── run_all_tests.js                  # ตัวรันชุดทดสอบรวม 4 โมดูล (38/38 Tests)
 ├── To Do.txt                         # รายการสิ่งที่อยากทำเพิ่ม / บัครอแก้ไข
 ├── docs/
 │   └── architecture.md               # เอกสารสถาปัตยกรรมระบบ v6 ฉบับสมบูรณ์
@@ -50,7 +50,7 @@ Pom Grade/
 │   ├── Code.js
 │   ├── appsscript.json
 │   ├── README.md
-│   └── tests/gas_backend.test.js     # Unit Tests (13/13 Passed)
+│   └── tests/gas_backend.test.js     # Unit Tests (14/14 Passed)
 ├── android-scanner/                  # แอปสแกน OMR Android รุ่นใช้งานจริง (Kotlin + OpenCV)
 │   ├── README.md
 │   ├── test_phase4_sync.js           # Persistence & 302 Redirect Tests (3/3 Passed)
@@ -91,10 +91,10 @@ Pom Grade/
 ```bash
 node run_all_tests.js
 ```
-* **Phase 1 (`gas-backend/tests/gas_backend.test.js`):** 13/13 Passed (`Raw_Scans`, `NoID_Scans`, `Protected_Keys` get/save, `Room_XXX` auto-provisioning, Unicode Exam ID)
+* **Phase 1 (`gas-backend/tests/gas_backend.test.js`):** 14/14 Passed (`Raw_Scans`, `NoID_Scans`, `Protected_Keys` get/save, `Room_XXX` TEXT formula auto-provisioning, header self-healing, authoritative grading, Unicode Exam ID)
 * **Phase 2 (`web-console/tests/test_pdf_generator.js`):** 13/13 Passed (Fiducials, Timing Tracks, Presets 20/40/60/100Q & Custom 120Q, JSON Schema, PDF buffer)
 * **Phase 4 (`android-scanner/test_phase4_sync.js`):** 3/3 Passed (HTTP 302 Auth Redirect & Sync state transitions)
-* **Phase 5 (`web-console/tests/test_analytics.js`):** 7/7 Passed (KR-20, Item Difficulty $p$, Discrimination $D$, Distractors)
+* **Phase 5 (`web-console/tests/test_analytics.js`):** 8/8 Passed (KR-20, Item Difficulty $p$, Discrimination $D$, 6-Choice Distractors `A–F`)
 
 ---
 
@@ -104,7 +104,8 @@ node run_all_tests.js
   * เพิ่มการตรวจสอบขอบกระดาษขาวรอบมุมดำ (`measurePrintedFiducialContrast`) กันกรอบหลุดไปจับขอบจอ/คีย์บอร์ด, ปรับ `ScannerOverlayView` ให้ตรงตาม `FILL_CENTER`, แก้หน้า `ReviewActivity` ไม่ให้แสดง `E`/`F` เกินในชุด 4 ตัวเลือกและไม่ตัดรหัส `NOID-001`
   * เพิ่มระบบ **Diagnostic Logger** (`AppLogger` + `adb logcat` + Crash Handler), **Debug Snapshot** (เลือกเปิด/ปิดและดู/แชร์ได้ในหน้าตั้งค่า), และระบบ **นำเข้าภาพถ่ายจากเครื่อง** ทั้งหน้าหลักและหน้ากล้อง — ดูรายละเอียดทั้งหมดใน [`android-scanner/README.md`](android-scanner/README.md)
   * อัปเกรดความแม่นยำ OMR ทนมุมเอียงหนักและแสงสะท้อน: `TimingTrackDetector` (Full-Strip + RANSAC), `BubbleEvaluator` (Soft-Darkness + Glare Guard Zone + ID รัศมี `0.74x` และ 10-Row Column-Relative Contrast), `TemplateFactory` (Row-0 Y-interpolation ตาราง ID), `MarkerDetector` (Projective Perspective Compensation + Relative Contrast White Ring + Preview False-Quad Guards), และ `SyncWorker` (`APPEND_OR_REPLACE`) — ดูรายละเอียดทั้งหมดใน [`android-scanner/README.md`](android-scanner/README.md)
-* **Google Apps Script Backend (`gas-backend`):** ปรับ `RE_EXAM` ให้รองรับตัวอักษร Unicode/ภาษาไทย เช่น `ว32104` ในทุก Endpoint พร้อม Unit Test 13/13 — ดูรายละเอียดใน [`gas-backend/README.md`](gas-backend/README.md)
+* **Google Apps Script Backend (`gas-backend`):** ปรับ `RE_EXAM` ให้รองรับตัวอักษร Unicode/ภาษาไทย เช่น `ว32104`, แก้สูตร `Room_XXX` เป็น `TEXT(..., "00000")` แก้ปัญหา Number vs Text Type Mismatch พร้อมอัปเกรดแท็บเดิมและเพิ่ม Dropdown `B1`, ซ่อมหัวตาราง `Students` / `Protected_Keys!D1`, ซิงก์ `Exams` และตรวจคะแนนทวนซ้ำบนเซิร์ฟเวอร์ — ดูรายละเอียดใน [`gas-backend/README.md`](gas-backend/README.md) (Unit Test 14/14)
+* **Web Console Dashboard (`web-console`):** แก้ปุ่มล่องหนในตารางและ Modal (`btn-outline-dark`), ดึง `NoID_Scans` มาแสดงแท็บแยก + ส่งออก CSV, แสดงกลุ่มรหัสที่ยังไม่ลงทะเบียนชื่อ (`UNKNOWN_STUDENT`) ให้ KPI ตรงกับ Item Analysis, เพิ่มป้ายระบุชุดข้อสอบ/จำนวน $N$ บนการ์ด KR-20/Heatmap, และรองรับตัวเลือก `A–F` (6 ตัวเลือก) — ดูรายละเอียดใน [`web-console/README.md`](web-console/README.md) (Unit Test 8/8)
 
 ---
 **จัดทำโดย ครูสุวรรณษา เดชรักษา**

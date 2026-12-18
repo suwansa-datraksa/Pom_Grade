@@ -43,15 +43,18 @@
 
       const targetSheets = [
         { name: 'Raw_Scans', range: 'Raw_Scans!A1:J' },
+        { name: 'NoID_Scans', range: 'NoID_Scans!A1:J' },
         { name: 'Students', range: 'Students!A1:D' },
         { name: 'Protected_Keys', range: 'Protected_Keys!A1:D' }
       ];
 
+      const requiredSheets = ['Raw_Scans', 'Students', 'Protected_Keys'];
       const availableTargets = targetSheets.filter(t => existingTitles.has(t.name));
 
       let rawScans = [];
+      let noIdScans = [];
       let students = [];
-      let answerKeys = [];
+      let answerKeys = {};
 
       if (availableTargets.length > 0) {
         const rangesParam = availableTargets.map(t => `ranges=${encodeURIComponent(t.range)}`).join('&');
@@ -71,6 +74,7 @@
           availableTargets.forEach((target, idx) => {
             const vals = (valueRanges[idx] && valueRanges[idx].values) ? valueRanges[idx].values : [];
             if (target.name === 'Raw_Scans') rawScans = this.parseRawScans(vals);
+            if (target.name === 'NoID_Scans') noIdScans = this.parseNoIdScans(vals);
             if (target.name === 'Students') students = this.parseStudents(vals);
             if (target.name === 'Protected_Keys') answerKeys = this.parseProtectedKeys(vals);
           });
@@ -80,10 +84,11 @@
       // Resolve latest scans per (ExamID, StudentCode)
       const latestScansMap = this.groupLatestScans(rawScans);
 
-      const missingSheets = targetSheets.map(t => t.name).filter(name => !existingTitles.has(name));
+      const missingSheets = requiredSheets.filter(name => !existingTitles.has(name));
 
       return {
         rawScans,
+        noIdScans,
         students,
         answerKeys,
         latestScansMap,
@@ -107,17 +112,49 @@
         const row = rows[i];
         if (!row || row.length === 0 || !row[0]) continue;
 
+        const rawSid = String(row[5] || '').trim();
+        const studentCode = /^\d+$/.test(rawSid) ? rawSid.padStart(5, '0') : rawSid;
+
         scans.push({
           scanId: String(row[0] || '').trim(),
           scannedAt: String(row[1] || '').trim(),
           receivedAt: String(row[2] || '').trim(),
           deviceId: String(row[3] || '').trim(),
           examId: String(row[4] || '').trim(),
-          studentCode: String(row[5] || '').trim().padStart(5, '0'),
+          studentCode,
           score: parseFloat(row[6]) || 0,
           maxScore: parseFloat(row[7]) || 0,
           answers: String(row[8] || '').trim(),
           status: String(row[9] || '').trim()
+        });
+      }
+      return scans;
+    },
+
+    /**
+     * Parse NoID_Scans 2D array
+     * Columns: ScanID(0), ScannedAt(1), ReceivedAt(2), DeviceID(3), ExamID(4),
+     *          SheetLabel(5), Score(6), MaxScore(7), Answers(8), Status(9)
+     */
+    parseNoIdScans(rows) {
+      if (!rows || rows.length <= 1) return [];
+
+      const scans = [];
+      for (let i = 1; i < rows.length; i++) {
+        const row = rows[i];
+        if (!row || row.length === 0 || !row[0]) continue;
+
+        scans.push({
+          scanId: String(row[0] || '').trim(),
+          scannedAt: String(row[1] || '').trim(),
+          receivedAt: String(row[2] || '').trim(),
+          deviceId: String(row[3] || '').trim(),
+          examId: String(row[4] || '').trim(),
+          sheetLabel: String(row[5] || '').trim() || 'NOID',
+          score: parseFloat(row[6]) || 0,
+          maxScore: parseFloat(row[7]) || 0,
+          answers: String(row[8] || '').trim(),
+          status: String(row[9] || '').trim() || 'NO_ID_OK'
         });
       }
       return scans;
@@ -135,8 +172,11 @@
         const row = rows[i];
         if (!row || row.length === 0 || !row[0]) continue;
 
+        const rawSid = String(row[0] || '').trim();
+        const studentCode = /^\d+$/.test(rawSid) ? rawSid.padStart(5, '0') : rawSid;
+
         students.push({
-          studentCode: String(row[0] || '').trim().padStart(5, '0'),
+          studentCode,
           name: String(row[1] || '').trim(),
           classroom: String(row[2] || '').trim(),
           seatNo: parseInt(row[3], 10) || i

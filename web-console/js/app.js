@@ -21,6 +21,7 @@
     clientId: localStorage.getItem('omr_client_id') || CONFIG.DEFAULT_CLIENT_ID,
     spreadsheetData: null,
     selectedExam: 'ALL',
+    hasInitializedExam: false,
     activeTab: 'tab-index',
     latestScans: new Map(),
     examAnalytics: null
@@ -57,13 +58,18 @@
       btnSaveClientId: document.getElementById('btnSaveClientId'),
       btnRefresh: document.getElementById('btnRefresh'),
       btnExportCSV: document.getElementById('btnExportCSV'),
+      btnExportNoIdCSV: document.getElementById('btnExportNoIdCSV'),
       btnExportItemAnalysisCSV: document.getElementById('btnExportItemAnalysisCSV'),
       searchInput: document.getElementById('searchInput'),
       selectExamFilter: document.getElementById('selectExamFilter'),
       badgeLastUpdate: document.getElementById('badgeLastUpdate'),
+      badgeNoIdTabCount: document.getElementById('badgeNoIdTabCount'),
+      badgeHeatmapExam: document.getElementById('badgeHeatmapExam'),
+      badgeItemAnalysisExam: document.getElementById('badgeItemAnalysisExam'),
 
       // KPIs
       kpiTotalStudents: document.getElementById('kpiTotalStudents'),
+      kpiTotalStudentsSub: document.getElementById('kpiTotalStudentsSub'),
       kpiScanned: document.getElementById('kpiScanned'),
       kpiAttendanceRate: document.getElementById('kpiAttendanceRate'),
       kpiAbsent: document.getElementById('kpiAbsent'),
@@ -76,6 +82,7 @@
 
       // Tables & Containers
       indexTableBody: document.getElementById('indexTableBody'),
+      noIdTableBody: document.getElementById('noIdTableBody'),
       itemTableBody: document.getElementById('itemTableBody'),
       heatmapGrid: document.getElementById('heatmapGrid'),
 
@@ -124,6 +131,9 @@
     }
     if (elements.btnExportCSV) {
       elements.btnExportCSV.addEventListener('click', exportIndexCSV);
+    }
+    if (elements.btnExportNoIdCSV) {
+      elements.btnExportNoIdCSV.addEventListener('click', exportNoIdCSV);
     }
     if (elements.btnExportItemAnalysisCSV) {
       elements.btnExportItemAnalysisCSV.addEventListener('click', exportItemAnalysisCSV);
@@ -255,7 +265,7 @@
       state.spreadsheetData = data;
       state.latestScans = data.latestScansMap;
 
-      updateExamSelector(data.answerKeys, data.rawScans);
+      updateExamSelector(data.answerKeys, data.rawScans, data.noIdScans);
       processAndRender();
 
       if (elements.badgeLastUpdate) {
@@ -271,7 +281,7 @@
     }
   }
 
-  function updateExamSelector(keys, rawScans) {
+  function updateExamSelector(keys, rawScans, noIdScans) {
     if (!elements.selectExamFilter) return;
 
     const currentVal = elements.selectExamFilter.value;
@@ -282,8 +292,17 @@
     allOpt.textContent = 'ข้อสอบทั้งหมด';
     elements.selectExamFilter.appendChild(allOpt);
 
-    const examSet = new Set(Object.keys(keys));
-    rawScans.forEach(s => { if (s.examId) examSet.add(s.examId); });
+    const examSet = new Set(Object.keys(keys || {}));
+    const latestTsByExam = new Map();
+    const recordScanTs = (s) => {
+      if (!s || !s.examId) return;
+      examSet.add(s.examId);
+      const ts = Date.parse(s.scannedAt || s.receivedAt) || 0;
+      const prev = latestTsByExam.get(s.examId) || 0;
+      if (ts >= prev) latestTsByExam.set(s.examId, ts);
+    };
+    (rawScans || []).forEach(recordScanTs);
+    (noIdScans || []).forEach(recordScanTs);
 
     examSet.forEach(examId => {
       const opt = document.createElement('option');
@@ -292,7 +311,24 @@
       elements.selectExamFilter.appendChild(opt);
     });
 
-    if (examSet.has(currentVal) || currentVal === 'ALL') {
+    if (!state.hasInitializedExam) {
+      state.hasInitializedExam = true;
+      let mostRecentExam = '';
+      let bestTs = -1;
+      latestTsByExam.forEach((ts, eid) => {
+        if (ts > bestTs) {
+          bestTs = ts;
+          mostRecentExam = eid;
+        }
+      });
+      if (mostRecentExam) {
+        elements.selectExamFilter.value = mostRecentExam;
+      } else if (examSet.size > 0) {
+        elements.selectExamFilter.value = Array.from(examSet)[0];
+      } else {
+        elements.selectExamFilter.value = 'ALL';
+      }
+    } else if (examSet.has(currentVal) || currentVal === 'ALL') {
       elements.selectExamFilter.value = currentVal;
     } else if (examSet.size > 0) {
       elements.selectExamFilter.value = Array.from(examSet)[0];
@@ -307,6 +343,7 @@
 
   function handleSearch() {
     renderIndexTable();
+    renderNoIdTable();
   }
 
   function processAndRender() {
@@ -314,16 +351,18 @@
 
     renderKPIs();
     renderIndexTable();
+    renderNoIdTable();
     renderItemAnalysis();
   }
 
   /**
-   * Group students by classroom and compute summary
+   * Group students by classroom and compute summary, including unregistered UNKNOWN_STUDENT scans
    */
   function getClassroomSummaries() {
     if (!state.spreadsheetData) return [];
 
-    const students = state.spreadsheetData.students;
+    const students = state.spreadsheetData.students || [];
+    const registeredCodes = new Set(students.map(s => s.studentCode));
     const classMap = new Map();
 
     students.forEach(s => {
@@ -344,7 +383,6 @@
       let passCount = 0;
 
       roomStudents.forEach(st => {
-        // Find scan for this student
         const scan = findScanForStudent(st.studentCode, state.selectedExam);
         if (scan) {
           scannedCount++;
@@ -367,6 +405,7 @@
 
       summaries.push({
         roomName,
+        isUnregistered: false,
         totalCount,
         scannedCount,
         absentCount,
@@ -380,7 +419,61 @@
       });
     });
 
-    return summaries.sort((a, b) => a.roomName.localeCompare(b.roomName, 'th'));
+    summaries.sort((a, b) => a.roomName.localeCompare(b.roomName, 'th'));
+
+    // Include scanned student codes that are not yet registered in Students tab
+    const unregByStudent = new Map();
+    state.latestScans.forEach(scan => {
+      if (!scan.studentCode || registeredCodes.has(scan.studentCode)) return;
+      if (state.selectedExam && state.selectedExam !== 'ALL' && scan.examId !== state.selectedExam) return;
+
+      const existing = unregByStudent.get(scan.studentCode);
+      if (!existing || (Date.parse(scan.scannedAt || scan.receivedAt) || 0) >= (Date.parse(existing.scannedAt || existing.receivedAt) || 0)) {
+        unregByStudent.set(scan.studentCode, scan);
+      }
+    });
+
+    if (unregByStudent.size > 0) {
+      const unregScans = Array.from(unregByStudent.values()).sort((a, b) => a.studentCode.localeCompare(b.studentCode));
+      let uScoreSum = 0;
+      let uMaxScore = 0;
+      let uMinScore = 999999;
+      let uPassCount = 0;
+
+      const uStudents = unregScans.map((scan, idx) => {
+        const sc = scan.score || 0;
+        uScoreSum += sc;
+        if (sc > uMaxScore) uMaxScore = sc;
+        if (sc < uMinScore) uMinScore = sc;
+        const pct = scan.maxScore > 0 ? (sc / scan.maxScore) * 100 : 0;
+        if (pct >= CONFIG.PASSING_PERCENT) uPassCount++;
+
+        return {
+          studentCode: scan.studentCode,
+          name: 'ยังไม่ลงทะเบียน (UNKNOWN_STUDENT)',
+          classroom: 'ยังไม่ลงทะเบียน',
+          seatNo: idx + 1,
+          _directScan: scan
+        };
+      });
+
+      summaries.push({
+        roomName: '⚠️ ยังไม่ลงทะเบียน (ไม่อยู่ในแท็บ Students)',
+        isUnregistered: true,
+        totalCount: uStudents.length,
+        scannedCount: uStudents.length,
+        absentCount: 0,
+        attendanceRate: 100.0,
+        avgScore: Number((uScoreSum / uStudents.length).toFixed(2)),
+        maxScore: uMaxScore,
+        minScore: uStudents.length > 0 ? uMinScore : 0,
+        passCount: uPassCount,
+        passRate: Number(((uPassCount / uStudents.length) * 100).toFixed(1)),
+        students: uStudents
+      });
+    }
+
+    return summaries;
   }
 
   function findScanForStudent(studentCode, selectedExam) {
@@ -406,7 +499,9 @@
   function renderKPIs() {
     const summaries = getClassroomSummaries();
 
-    let totalStudents = 0;
+    let registeredTotal = 0;
+    let registeredScanned = 0;
+    let unregisteredScanned = 0;
     let totalScanned = 0;
     let totalScoreSum = 0;
     let maxOverall = 0;
@@ -414,7 +509,12 @@
     let totalPassed = 0;
 
     summaries.forEach(s => {
-      totalStudents += s.totalCount;
+      if (s.isUnregistered) {
+        unregisteredScanned += s.scannedCount;
+      } else {
+        registeredTotal += s.totalCount;
+        registeredScanned += s.scannedCount;
+      }
       totalScanned += s.scannedCount;
       totalScoreSum += (s.avgScore * s.scannedCount);
       if (s.scannedCount > 0) {
@@ -424,14 +524,23 @@
       totalPassed += s.passCount;
     });
 
-    const absent = totalStudents - totalScanned;
-    const attendancePct = totalStudents > 0 ? ((totalScanned / totalStudents) * 100).toFixed(1) : '0.0';
+    const absent = Math.max(0, registeredTotal - registeredScanned);
+    const attendancePct = registeredTotal > 0 ? ((registeredScanned / registeredTotal) * 100).toFixed(1) : '0.0';
     const overallAvg = totalScanned > 0 ? (totalScoreSum / totalScanned).toFixed(2) : '0.00';
     const overallPassPct = totalScanned > 0 ? ((totalPassed / totalScanned) * 100).toFixed(1) : '0.0';
 
-    if (elements.kpiTotalStudents) elements.kpiTotalStudents.textContent = totalStudents.toLocaleString();
+    if (elements.kpiTotalStudents) elements.kpiTotalStudents.textContent = registeredTotal.toLocaleString();
+    if (elements.kpiTotalStudentsSub) {
+      elements.kpiTotalStudentsSub.textContent = unregisteredScanned > 0
+        ? `ลงทะเบียนใน Students (+ ไม่พบชื่อ ${unregisteredScanned} รหัส)`
+        : 'ทุกห้องเรียนที่ลงทะเบียน';
+    }
     if (elements.kpiScanned) elements.kpiScanned.textContent = totalScanned.toLocaleString();
-    if (elements.kpiAttendanceRate) elements.kpiAttendanceRate.textContent = `อัตราการเข้าสอบ ${attendancePct}%`;
+    if (elements.kpiAttendanceRate) {
+      elements.kpiAttendanceRate.textContent = unregisteredScanned > 0 && registeredScanned === 0
+        ? `ยังไม่ลงทะเบียนชื่อ ${unregisteredScanned} คน`
+        : `อัตราการเข้าสอบ ${attendancePct}%`;
+    }
     if (elements.kpiAbsent) elements.kpiAbsent.textContent = absent.toLocaleString();
     if (elements.kpiAvgScore) elements.kpiAvgScore.textContent = overallAvg;
     if (elements.kpiMaxMin) {
@@ -532,7 +641,7 @@
       // Action: View details
       const tdAction = document.createElement('td');
       const btnView = document.createElement('button');
-      btnView.className = 'btn btn-outline btn-sm';
+      btnView.className = 'btn btn-outline-dark btn-sm';
       btnView.textContent = 'ดูรายบุคคล';
       btnView.addEventListener('click', () => openRoomModal(sum));
       tdAction.appendChild(btnView);
@@ -540,6 +649,122 @@
 
       elements.indexTableBody.appendChild(tr);
     });
+  }
+
+  function renderNoIdTable() {
+    if (!elements.noIdTableBody || !state.spreadsheetData) return;
+
+    const allNoId = state.spreadsheetData.noIdScans || [];
+    const query = elements.searchInput ? elements.searchInput.value.trim().toLowerCase() : '';
+    const filtered = allNoId.filter(s => {
+      const matchExam = (!state.selectedExam || state.selectedExam === 'ALL' || s.examId === state.selectedExam);
+      const matchQuery = !query ||
+        (s.sheetLabel && s.sheetLabel.toLowerCase().includes(query)) ||
+        (s.examId && s.examId.toLowerCase().includes(query)) ||
+        (s.status && s.status.toLowerCase().includes(query));
+      return matchExam && matchQuery;
+    });
+
+    if (elements.badgeNoIdTabCount) {
+      elements.badgeNoIdTabCount.textContent = String(filtered.length);
+    }
+
+    elements.noIdTableBody.innerHTML = '';
+
+    if (filtered.length === 0) {
+      const tr = document.createElement('tr');
+      const td = document.createElement('td');
+      td.colSpan = 9;
+      td.className = 'text-center py-8 text-muted';
+      td.textContent = 'ไม่พบผลสแกนโหมดไม่ใช้รหัส ID ในแท็บ NoID_Scans';
+      tr.appendChild(td);
+      elements.noIdTableBody.appendChild(tr);
+      return;
+    }
+
+    filtered.forEach((s, idx) => {
+      const tr = document.createElement('tr');
+
+      const tdIdx = document.createElement('td');
+      tdIdx.textContent = String(idx + 1);
+      tr.appendChild(tdIdx);
+
+      const tdLabel = document.createElement('td');
+      const strong = document.createElement('strong');
+      strong.textContent = s.sheetLabel;
+      tdLabel.appendChild(strong);
+      tr.appendChild(tdLabel);
+
+      const tdExam = document.createElement('td');
+      tdExam.textContent = s.examId || '-';
+      tr.appendChild(tdExam);
+
+      const tdScore = document.createElement('td');
+      tdScore.className = 'font-weight-bold text-primary';
+      tdScore.textContent = String(s.score);
+      tr.appendChild(tdScore);
+
+      const tdMax = document.createElement('td');
+      tdMax.textContent = String(s.maxScore);
+      tr.appendChild(tdMax);
+
+      const tdPct = document.createElement('td');
+      const pct = s.maxScore > 0 ? ((s.score / s.maxScore) * 100).toFixed(1) : '0.0';
+      tdPct.textContent = `${pct}%`;
+      tr.appendChild(tdPct);
+
+      const tdStatus = document.createElement('td');
+      const span = document.createElement('span');
+      span.className = 'badge';
+      span.textContent = s.status || 'NO_ID_OK';
+      tdStatus.appendChild(span);
+      tr.appendChild(tdStatus);
+
+      const tdTime = document.createElement('td');
+      tdTime.textContent = s.scannedAt || '-';
+      tr.appendChild(tdTime);
+
+      const tdAns = document.createElement('td');
+      tdAns.className = 'text-muted text-sm';
+      tdAns.style.fontFamily = 'monospace';
+      tdAns.textContent = s.answers ? (s.answers.length > 26 ? s.answers.substring(0, 26) + '…' : s.answers) : '-';
+      tdAns.title = s.answers || '';
+      tr.appendChild(tdAns);
+
+      elements.noIdTableBody.appendChild(tr);
+    });
+  }
+
+  function exportNoIdCSV() {
+    if (!state.spreadsheetData) {
+      alert('ไม่มีข้อมูลสำหรับส่งออก');
+      return;
+    }
+    const allNoId = state.spreadsheetData.noIdScans || [];
+    const filtered = allNoId.filter(s => !state.selectedExam || state.selectedExam === 'ALL' || s.examId === state.selectedExam);
+    if (filtered.length === 0) {
+      alert('ไม่มีผลสแกนโหมดไม่ใช้ ID สำหรับส่งออก');
+      return;
+    }
+
+    const headers = ['ลำดับ', 'เลขแผ่น', 'ชุดข้อสอบ', 'คะแนน', 'เต็ม', 'ร้อยละ(%)', 'สถานะ', 'เวลาสแกน', 'คำตอบ'];
+    const rows = filtered.map((s, idx) => {
+      const pct = s.maxScore > 0 ? ((s.score / s.maxScore) * 100).toFixed(1) : '0.0';
+      return [
+        idx + 1,
+        `"${s.sheetLabel}"`,
+        `"${s.examId}"`,
+        s.score,
+        s.maxScore,
+        pct,
+        `"${s.status}"`,
+        `"${s.scannedAt}"`,
+        `"${s.answers}"`
+      ];
+    });
+
+    const csvContent = '\uFEFF' + [headers.join(','), ...rows.map(r => r.join(','))].join('\n');
+    downloadFile(csvContent, `PomGrade_NoID_Scans_${state.selectedExam}_${new Date().toISOString().slice(0, 10)}.csv`, 'text/csv;charset=utf-8;');
   }
 
   function openRoomModal(roomSummary) {
@@ -551,7 +776,7 @@
     elements.roomDetailTableBody.innerHTML = '';
 
     roomSummary.students.forEach((st, idx) => {
-      const scan = findScanForStudent(st.studentCode, state.selectedExam);
+      const scan = st._directScan || findScanForStudent(st.studentCode, state.selectedExam);
       const tr = document.createElement('tr');
 
       // Seat No
@@ -653,11 +878,36 @@
   function renderItemAnalysis() {
     if (!state.spreadsheetData) return;
 
-    // Identify current exam key
-    const examId = state.selectedExam !== 'ALL' ? state.selectedExam : Object.keys(state.spreadsheetData.answerKeys)[0] || 'EXAM_001';
-    const keyData = state.spreadsheetData.answerKeys[examId];
+    const answerKeys = state.spreadsheetData.answerKeys || {};
+    let examId = state.selectedExam;
+    if (!examId || examId === 'ALL') {
+      // Pick the key with the most scanned records, falling back to first key
+      const countsByExam = new Map();
+      state.latestScans.forEach(s => {
+        if (s.examId) countsByExam.set(s.examId, (countsByExam.get(s.examId) || 0) + 1);
+      });
+      let bestExam = Object.keys(answerKeys)[0] || 'EXAM_001';
+      let bestCount = -1;
+      Object.keys(answerKeys).forEach(eid => {
+        const c = countsByExam.get(eid) || 0;
+        if (c > bestCount) {
+          bestCount = c;
+          bestExam = eid;
+        }
+      });
+      examId = bestExam;
+    }
+
+    const keyData = answerKeys[examId];
 
     if (!keyData || !keyData.answerKey) {
+      if (elements.kpiKr20) elements.kpiKr20.textContent = '-';
+      if (elements.kpiKr20Rating) {
+        elements.kpiKr20Rating.textContent = `ไม่พบเฉลยของ ${examId}`;
+        elements.kpiKr20Rating.style.color = '#64748B';
+      }
+      if (elements.badgeHeatmapExam) elements.badgeHeatmapExam.textContent = `ไม่พบเฉลย (${examId})`;
+      if (elements.badgeItemAnalysisExam) elements.badgeItemAnalysisExam.textContent = `ไม่พบเฉลย (${examId})`;
       if (elements.heatmapGrid) {
         elements.heatmapGrid.innerHTML = '';
         const p = document.createElement('p');
@@ -665,11 +915,15 @@
         p.textContent = `ไม่พบเฉลย (AnswerKey) ของข้อสอบ ${examId} ในแท็บ Protected_Keys`;
         elements.heatmapGrid.appendChild(p);
       }
+      if (elements.itemTableBody) {
+        elements.itemTableBody.innerHTML = '';
+      }
       return;
     }
 
-    // Collect all valid examinee scans for this exam
+    // Collect valid examinee scans from Raw_Scans (latest per student); fall back to NoID_Scans if none
     const examineeScans = [];
+    let sourceLabel = '';
     state.latestScans.forEach(scan => {
       if (scan.examId === examId && scan.answers) {
         examineeScans.push({
@@ -680,6 +934,21 @@
       }
     });
 
+    if (examineeScans.length === 0 && Array.isArray(state.spreadsheetData.noIdScans)) {
+      state.spreadsheetData.noIdScans.forEach(scan => {
+        if (scan.examId === examId && scan.answers) {
+          examineeScans.push({
+            studentCode: scan.sheetLabel,
+            answers: scan.answers,
+            score: scan.score
+          });
+        }
+      });
+      if (examineeScans.length > 0) {
+        sourceLabel = ' (จาก NoID_Scans)';
+      }
+    }
+
     const report = window.PomGradeAnalytics.analyzeExam(
       examineeScans,
       keyData.answerKey,
@@ -688,12 +957,15 @@
 
     state.examAnalytics = report;
 
-    // Render KR-20 KPI
+    // Render KR-20 KPI & explicit exam context badges
     if (elements.kpiKr20) elements.kpiKr20.textContent = report.kr20.toFixed(3);
     if (elements.kpiKr20Rating) {
-      elements.kpiKr20Rating.textContent = report.kr20Rating.label;
+      elements.kpiKr20Rating.textContent = `${report.kr20Rating.label} (${examId}, N=${report.N}${sourceLabel})`;
       elements.kpiKr20Rating.style.color = report.kr20Rating.color;
     }
+    const examBadgeText = `ชุดข้อสอบ: ${examId} | ผู้เข้าสอบ N = ${report.N}${sourceLabel}`;
+    if (elements.badgeHeatmapExam) elements.badgeHeatmapExam.textContent = examBadgeText;
+    if (elements.badgeItemAnalysisExam) elements.badgeItemAnalysisExam.textContent = examBadgeText;
 
     // Render Heatmap Grid
     renderHeatmapGrid(report);
@@ -792,7 +1064,7 @@
 
       const tdAction = document.createElement('td');
       const btnView = document.createElement('button');
-      btnView.className = 'btn btn-outline btn-sm';
+      btnView.className = 'btn btn-outline-dark btn-sm';
       btnView.textContent = 'วิเคราะห์ตัวเลือก';
       btnView.addEventListener('click', () => openDistractorModal(item));
       tdAction.appendChild(btnView);
@@ -808,7 +1080,8 @@
     elements.distractorModalTitle.textContent = `วิเคราะห์ตัวลวง ข้อที่ ${item.itemNumber} (เฉลย: ${item.correctChoice})`;
     elements.distractorModalBody.innerHTML = '';
 
-    const choices = ['A', 'B', 'C', 'D', 'E', 'BLANK'];
+    const hasF = (item.distractors['F'] > 0 || item.correctChoice === 'F');
+    const choices = hasF ? ['A', 'B', 'C', 'D', 'E', 'F', 'BLANK'] : ['A', 'B', 'C', 'D', 'E', 'BLANK'];
     const total = item.totalExaminees || 1;
 
     choices.forEach(ch => {
@@ -883,7 +1156,7 @@
       return;
     }
 
-    const headers = ['ข้อที่', 'เฉลย', 'จำนวนคนตอบถูก', 'ผู้เข้าสอบทั้งหมด', 'ความยาก (p)', 'ระดับความยาก', 'อำนาจจำแนก (D)', 'ระดับอำนาจจำแนก', 'เลือก A', 'เลือก B', 'เลือก C', 'เลือก D', 'เลือก E', 'ไม่ตอบ'];
+    const headers = ['ข้อที่', 'เฉลย', 'จำนวนคนตอบถูก', 'ผู้เข้าสอบทั้งหมด', 'ความยาก (p)', 'ระดับความยาก', 'อำนาจจำแนก (D)', 'ระดับอำนาจจำแนก', 'เลือก A', 'เลือก B', 'เลือก C', 'เลือก D', 'เลือก E', 'เลือก F', 'ไม่ตอบ'];
     const rows = state.examAnalytics.items.map(item => [
       item.itemNumber,
       `"${item.correctChoice}"`,
@@ -898,6 +1171,7 @@
       item.distractors['C'] || 0,
       item.distractors['D'] || 0,
       item.distractors['E'] || 0,
+      item.distractors['F'] || 0,
       item.distractors['BLANK'] || 0
     ]);
 

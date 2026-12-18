@@ -23,7 +23,7 @@ gas-backend/
 ├── appsscript.json      # การตั้งค่าสิทธิ์และความปลอดภัย (Execute as: USER_DEPLOYING / Access: MYSELF)
 ├── README.md            # คู่มือการติดตั้ง การ Deploy และคำสั่งทดสอบ curl
 └── tests/
-    └── gas_backend.test.js  # ชุดทดสอบ Unit Test ครบทุกฟีเจอร์ (13/13 Passed)
+    └── gas_backend.test.js  # ชุดทดสอบ Unit Test ครบทุกฟีเจอร์ (14/14 Passed)
 ```
 
 ---
@@ -67,10 +67,10 @@ Spreadsheet เป้าหมาย:
    ```
 7. กด **บันทึก (Save)**
 
-### ขั้นตอนที่ 3: เริ่มต้นสร้างชีตและข้อมูลตัวอย่าง (One-Click Setup)
+### ขั้นตอนที่ 3: เริ่มต้นสร้างชีตและข้อมูลตัวอย่าง (One-Click Setup / อัปเกรดสูตรเดิม)
 ใน Apps Script Editor:
-- เลือกฟังก์ชัน `seedInitialDataIfEmpty_` แล้วกด **เรียกใช้ (Run)** เพื่อสร้างชีต `Exams` และ `Students` พร้อมข้อมูลตัวอย่าง
-- เลือกฟังก์ชัน `provisionMultiRoomViews_` แล้วกด **เรียกใช้ (Run)** เพื่อสร้างแท็บ `Index` และ `Room_XXX`
+- เลือกฟังก์ชัน `seedInitialDataIfEmpty_` แล้วกด **เรียกใช้ (Run)** เพื่อสร้างชีต `Protected_Keys`, `Students` และ `Raw_Scans` พร้อมข้อมูลตัวอย่าง (คอลัมน์รหัสนักเรียนตั้งเป็น Plain Text `@` ไม่ตัดเลข `0` นำหน้า)
+- เลือกฟังก์ชัน `provisionMultiRoomViews_` (หรือเรียกเว็บแอปด้วย `?action=provision`) แล้วกด **เรียกใช้ (Run)** เพื่อสร้าง/อัปเกรดแท็บ `Index` และ `Room_XXX` ด้วยสูตร `TEXT(..., "00000")` รวมถึงซ่อมแซมหัวตาราง `Students` / `Protected_Keys!D1` (`TotalQ`) / แท็บ `Exams` และเพิ่ม Dropdown เลือก `ExamID` ที่ช่อง `B1` ของแท็บห้องเรียนให้อัตโนมัติ
 *(หรือสามารถเรียกใช้ผ่านฟังก์ชันทดสอบ `runGasUnitTests` ซึ่งจะทำงานทุกขั้นตอนให้โดยอัตโนมัติ)*
 
 ### ขั้นตอนที่ 4: การนำไปใช้งานเป็นเว็บแอป (Deploy Web App)
@@ -312,7 +312,7 @@ curl --location --post302 \
 ```bash
 node gas-backend/tests/gas_backend.test.js
 ```
-ชุดทดสอบจะทำการทดสอบครบทั้ง **13 กรณีทดสอบ**:
+ชุดทดสอบจะทำการทดสอบครบทั้ง **14 กรณีทดสอบ**:
 1. การบันทึกข้อมูล Scan แบบกลุ่มที่ถูกต้องลงใน `Raw_Scans`
 2. การคัดกรองข้อมูลซ้ำตาม `scan_id` ผ่าน Bounded Window Query
 3. การสร้างหน้า `Index` และแท็บห้องเรียน `Room_XXX` อัตโนมัติ พร้อมสูตรคำนวณ
@@ -320,6 +320,7 @@ node gas-backend/tests/gas_backend.test.js
 5. การดึงเฉลยผ่าน `doGet?action=keys` และการบันทึก/อัปเดตเฉลยผ่าน `doPost action=save_key`
 6. การแยกบันทึกผลสแกนโหมด `NO_ID` ลงในแท็บ `NoID_Scans` และตรวจจับข้อมูลซ้ำ
 7. การรองรับรหัสข้อสอบภาษาไทย (Unicode เช่น `ว32104`) ใน `save_key`, `keys`, `Raw_Scans` และ `NoID_Scans`
+8. การซ่อมแซมหัวตาราง `Students` / `Protected_Keys!D1`, ซิงก์ `Exams`, สูตร `TEXT(..., "00000")` ใน `Room_XXX` และการตรวจคะแนนทวนซ้ำบนเซิร์ฟเวอร์
 
 ---
 
@@ -327,6 +328,11 @@ node gas-backend/tests/gas_backend.test.js
 * **รองรับรหัสชุดข้อสอบภาษาไทย / Unicode (`ว32104`):**
   * `Code.js`: ปรับปรุง Regular Expression `RE_EXAM` เป็น `/^[\p{L}\p{M}0-9._\-\s]{1,50}$/u` เพื่อให้บันทึกและดึงข้อมูลข้อสอบที่มีตัวอักษรภาษาไทยและสระ/วรรณยุกต์ได้ทั้งใน `save_key`, `keys`, `Raw_Scans` และ `NoID_Scans`
   * `tests/gas_backend.test.js`: เพิ่ม Unit Test กรณีที่ 13 สำหรับตรวจสอบการทำงานกับรหัสข้อสอบภาษาไทย (`ว32104`)
+* **แก้ปัญหาความไม่เชื่อมโยงระหว่างแท็บ Google Sheets และการตรวจคะแนนทวนซ้ำ (`Code.js`):**
+  * แก้สูตร `MAP/FILTER` ในแท็บ `Room_XXX` เป็น `TEXT(Raw_Scans!F$2:F, "00000") = TEXT(sid, "00000")` แก้ปัญหา Number vs Text Type Mismatch ที่ทำให้ขึ้น `ยังไม่พบผลสแกน` แม้มีข้อมูลใน `Raw_Scans`, รองรับการอัปเกรดแท็บ `Room_XXX` ที่มีอยู่แล้ว, และเพิ่ม Data Validation Dropdown เลือก `ExamID` ที่เซลล์ `B1`
+  * เพิ่ม `ensureSheetHeadersAndFormats_()`: ซ่อมแซมหัวตารางเก่าของ `Students` (`Prefix/FullName/Room` → `StudentID/Name/Classroom/SeatNo`), บังคับฟอร์แมตคอลัมน์ A ของ `Students` เป็น Plain Text (`@`), เติมหัว `TotalQ` ให้ `Protected_Keys!D1` และซิงก์รายชื่อชุดข้อสอบจาก `Protected_Keys` ลงแท็บ `Exams`
+  * ปรับ `loadKeys_` ให้ตัดวงเล็บ `()` / `[]` ออกจาก `weights`, ปรับ `loadStudentsMap_` ให้เติม `0` นำหน้าครบ 5 หลักเสมอ และตรวจคะแนนทวนซ้ำฝั่งเซิร์ฟเวอร์จากเฉลยจริงทุกครั้งเมื่อได้รับคำตอบครบทุกข้อ (`ans.length >= k.key.length`)
+  * `tests/gas_backend.test.js`: เพิ่ม Unit Test กรณีที่ 14 ตรวจสอบสูตร `TEXT`, การซ่อมแซมหัวตาราง, การซิงก์ `Exams` และการตรวจคะแนนทวนซ้ำบนเซิร์ฟเวอร์
 
 ---
 **จัดทำโดย ครูสุวรรณษา เดชรักษา**

@@ -108,7 +108,7 @@
 
         // Count correct in total population
         let R = 0;
-        const distractorCounts = { 'A': 0, 'B': 0, 'C': 0, 'D': 0, 'E': 0, 'BLANK': 0, 'OTHER': 0 };
+        const distractorCounts = { 'A': 0, 'B': 0, 'C': 0, 'D': 0, 'E': 0, 'F': 0, 'BLANK': 0, 'OTHER': 0 };
 
         for (const examinee of gradedExaminees) {
           const choice = examinee.itemScores[q] ? examinee.itemScores[q].choice : '-';

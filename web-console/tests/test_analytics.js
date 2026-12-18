@@ -188,6 +188,29 @@ function runAnalyticsTests() {
     passed++;
   }
 
+  // ---------------------------------------------------------------------------
+  // Test 8: 6-Choice Distractor Support (A-F)
+  // ---------------------------------------------------------------------------
+  {
+    const answerKey = 'F';
+    const students = [
+      { studentCode: '10001', answers: 'F', score: 1 },
+      { studentCode: '10002', answers: 'E', score: 0 },
+      { studentCode: '10003', answers: 'A', score: 0 },
+      { studentCode: '10004', answers: '-', score: 0 }
+    ];
+
+    const result = Analytics.analyzeExam(students, answerKey, 1);
+    const d = result.items[0].distractors;
+    assert.strictEqual(d['F'], 1);
+    assert.strictEqual(d['E'], 1);
+    assert.strictEqual(d['A'], 1);
+    assert.strictEqual(d['BLANK'], 1);
+
+    console.log('✓ Test 8 Passed: 6-choice distractor counts (including F) verified.');
+    passed++;
+  }
+
   console.log(`\nAll ${passed}/${passed} Analytics tests PASSED successfully!\n`);
 }
 

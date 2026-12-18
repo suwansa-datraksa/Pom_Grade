@@ -6,7 +6,7 @@ Pom Grade/
 ├── PomGrade_v1.0.0_debug.apk             # ไฟล์ติดตั้ง Android APK พร้อมใช้ลงมือถือ (รุ่นล่าสุด)
 ├── push_to_github.bat                    # สคริปต์ช่วย Push โค้ดขึ้น GitHub
 ├── README.md                             # ภาพรวมระบบ Pom Grade ทั้ง 3 โมดูล
-├── run_all_tests.bat / run_all_tests.js  # ตัวรันทดสอบรวม 4 โมดูล (36/36 Tests Passed)
+├── run_all_tests.bat / run_all_tests.js  # ตัวรันทดสอบรวม 4 โมดูล (38/38 Tests Passed)
 ├── server.js / เปิด_Web_Console.bat      # สคริปต์รันทดสอบ Web Console ในเครื่อง
 ├── To Do.txt                             # บันทึกรายการสิ่งที่อยากทำเพิ่ม / บัครอแก้ไข
 ├── ส่งโค้ดขึ้น_GitHub.bat
@@ -15,11 +15,11 @@ Pom Grade/
 │   └── architecture.md                   # เอกสารสถาปัตยกรรมระบบ v6 ฉบับสมบูรณ์ (เวกเตอร์ใช้ \overset{\rightharpoonup}{...})
 │
 ├── gas-backend/                          # [PHASE 1] Google Apps Script Cloud Backend
-│   ├── Code.js                           # Apps Script V8 (Raw_Scans, NoID_Scans, Protected_Keys, keys/save_key, Room_XXX, รองรับ Unicode Exam ID)
+│   ├── Code.js                           # Apps Script V8 (Raw_Scans, NoID_Scans, Protected_Keys, Exams sync, Header repair, Room TEXT("00000") + B1 Dropdown, ตรวจคะแนนทวนซ้ำ)
 │   ├── appsscript.json                   # Manifest (Execute as: USER_DEPLOYING / Access: MYSELF)
 │   ├── README.md                         # คู่มือ Deploy, คำสั่งทดสอบ curl และประวัติการแก้ไขบัค
 │   └── tests/
-│       └── gas_backend.test.js           # Unit Test Suite จำลอง GAS (13/13 Tests Passed)
+│       └── gas_backend.test.js           # Unit Test Suite จำลอง GAS (14/14 Tests Passed)
 │
 ├── android-scanner/                      # [รุ่นใช้งานจริง] Native Android OMR Scanner (Kotlin + OpenCV + CameraX)
 │   ├── README.md                         # คู่มือฟีเจอร์และการ Build APK
@@ -47,19 +47,19 @@ Pom Grade/
 ├── android-app/                          # ซอร์สโค้ดต้นแบบ Android ระยะแรก (อ้างอิงโครงสร้างเริ่มต้น)
 │
 ├── web-console/                          # [PHASE 2 & 3] Static Web Console & PDF Generator (GitHub Pages)
-│   ├── index.html                        # แดชบอร์ด SPA (GIS Pop-up Modal, KPIs, KR-20, Heatmap, CSV)
+│   ├── index.html                        # แดชบอร์ด SPA (GIS Pop-up Modal, KPIs, Tab NoID_Scans, Heatmap, Item Analysis, CSV)
 │   ├── template-generator.html           # ระบบออกแบบกระดาษคำตอบ PDF A4 (1-4 คอลัมน์ สูงสุด 120 ข้อ) + Export JSON
-│   ├── style.css
+│   ├── style.css                         # ธีมสว่าง + ปุ่ม .btn-outline-dark บนตาราง/Modal
 │   ├── favicon.png                       # Favicon โลโก้ Pom Grade
 │   ├── assets/icon.png                   # ไอคอน Pom Grade สำหรับเว็บ (512x512)
 │   ├── js/
-│   │   ├── app.js, auth.js, sheets-client.js, analytics.js
+│   │   ├── app.js, auth.js, sheets-client.js [Raw_Scans+NoID_Scans], analytics.js [A-F]
 │   │   ├── config.js                     # พิกัด Preset และสูตร Custom Layout (1-120 ข้อ)
 │   │   ├── pdf-generator.js              # ตัวสร้าง PDF + Export JSON
 │   │   └── thai-font.js                  # ฟอนต์ TH Sarabun ฝังใน PDF
 │   ├── tests/
 │   │   ├── test_pdf_generator.js         # ทดสอบ PDF & JSON Schema (13/13 Passed)
-│   │   └── test_analytics.js             # ทดสอบ KR-20 & Item Analysis (7/7 Passed)
+│   │   └── test_analytics.js             # ทดสอบ KR-20 & Item Analysis A-F (8/8 Passed)
 │   └── README.md
 │
 └── อื่นๆ/                                # คู่มือติดตั้งใช้งานจริงภาษาไทย (01 ถึง 05) และเอกสารอ้างอิง
@@ -73,5 +73,7 @@ Pom Grade/
   ตรวจขอบกระดาษขาวรอบมุมดำ 3+ ด้านกันจับขอบจอ/คีย์บอร์ด + สัดส่วนเรขาคณิต, ปรับ Overlay FILL_CENTER ตรงจุดจริง, แคบ Timing Window 3.8 mm + Median X + Threshold p85, บีบรัศมีอ่านวงกลม 0.76x, แก้หน้า Review ให้แสดงตัวเลือกตาม Template จริง (A-D) และไม่ตัดรหัส NOID-001, เพิ่ม AppLogger (ไฟล์ + logcat + Crash Handler), Debug Snapshot แบบเปิด/ปิดได้ในหน้าตั้งค่า, และระบบนำเข้าภาพถ่ายจากเครื่อง
 - OMR Tilt, Glare Resilience, Student ID & Sync Stability (TimingTrackDetector, BubbleEvaluator, TemplateFactory, MarkerDetector, CameraActivity, SyncWorker, DebugSnapshotSaver):
   อัปเกรด TimingTrackDetector เป็น Full-Strip + Pitch-Fitted RANSAC, เปลี่ยน BubbleEvaluator เป็น Soft-Darkness + Glare Guard Zone + Student ID รัศมีด้านใน 0.74x และ 10-Row Column-Relative Contrast, เพิ่ม Row-0 Y-interpolation ใน TemplateFactory, เพิ่ม Projective Perspective Compensation + Bounding-Box Relative Contrast White Ring + Preview False-Quad Guards ใน MarkerDetector, และเปลี่ยน SyncWorker เป็น APPEND_OR_REPLACE + จับ CancellationException ระดับ Debug
+- Sheets/GAS Linkage, Room Formula & Web Console UI/Analytics (gas-backend/Code.js, gas_backend.test.js, web-console/index.html, style.css, sheets-client.js, analytics.js, app.js, test_analytics.js):
+  แก้สูตร Room_XXX เป็น TEXT(..., "00000") เพื่อแก้ปัญหา Number vs Text Type Mismatch พร้อมอัปเกรดแท็บเดิมและเพิ่ม Dropdown เลือก ExamID ในเซลล์ B1, เพิ่ม ensureSheetHeadersAndFormats_() ซ่อมหัวตาราง Students/Protected_Keys!D1 และซิงก์ Exams, ตรวจคะแนนทวนซ้ำบนเซิร์ฟเวอร์; แก้ปุ่มล่องหนบน Web Console (btn-outline-dark), เพิ่มแท็บ NoID_Scans + CSV, แสดงกลุ่มรหัสที่ยังไม่ลงทะเบียนชื่อ (UNKNOWN_STUDENT) ให้ KPI ตรงกับ Item Analysis, และรองรับตัวลวง 6 ตัวเลือก (A–F)
 
 จัดทำโดย ครูสุวรรณษา เดชรักษา

@@ -71,6 +71,7 @@ function doGet(e) {
     const ss = getSpreadsheet_();
 
     if (action === 'provision') {
+      ensureSheetHeadersAndFormats_(ss);
       const studentsMap = loadStudentsMap_(ss);
       const provResult = provisionMultiRoomViews_(ss, studentsMap);
       return json_({
@@ -83,6 +84,7 @@ function doGet(e) {
 
     if (action === 'init') {
       const seeded = seedInitialDataIfEmpty_(ss);
+      ensureSheetHeadersAndFormats_(ss);
       const studentsMap = loadStudentsMap_(ss);
       const provResult = provisionMultiRoomViews_(ss, studentsMap);
       return json_({
@@ -285,8 +287,8 @@ function doPost(e) {
       let score = 0;
       let maxScore = k ? (k.totalQuestions || k.key.length) : ans.length;
 
-      // Server-side grading or client score
-      if (k && k.key && k.key.length > 0 && (r.score === undefined || r.score === null)) {
+      // Authoritative server-side grading when full-length answers exist for a registered key
+      if (k && k.key && k.key.length > 0 && ans.length >= k.key.length) {
         maxScore = 0;
         for (let q = 0; q < k.key.length; q++) {
           const w = (k.weights && k.weights[q] !== undefined) ? k.weights[q] : 1;
@@ -475,6 +477,11 @@ function handleSaveKey_(ss, payload) {
   }
   if (keysSh.getLastRow() === 0) {
     keysSh.appendRow(['ExamID', 'Key', 'Weights', 'TotalQ']);
+  } else {
+    const d1 = String(keysSh.getRange(1, 4, 1, 1).getValues()[0][0] || '').trim();
+    if (!d1) {
+      keysSh.getRange(1, 4, 1, 1).setValue('TotalQ');
+    }
   }
 
   const defaultWeights = key.split('').map(function () { return '1'; }).join(',');
@@ -501,6 +508,7 @@ function handleSaveKey_(ss, payload) {
     keysSh.getRange(newRow, 1, 1, 4).setValues([[examId, key, finalWeights, key.length]]);
   }
 
+  ensureSheetHeadersAndFormats_(ss);
   SpreadsheetApp.flush();
 
   return json_({
@@ -552,9 +560,10 @@ function loadKeys_(ss) {
       const key = String(data[i][1]).trim();
       if (!examId) continue;
       const wRaw = String(data[i][2] || '').trim();
+      const wClean = wRaw.replace(/^[\(\[\s]+|[\)\]\s]+$/g, '');
       let weights = key.split('').map(() => 1);
-      if (wRaw) {
-        const parsed = wRaw.split(',').map(Number);
+      if (wClean) {
+        const parsed = wClean.split(',').map(Number);
         if (parsed.length === key.length && parsed.every(x => isFinite(x) && x >= 0)) {
           weights = parsed;
         }
@@ -573,7 +582,8 @@ function loadStudentsMap_(ss) {
 
   const data = sh.getDataRange().getValues();
   for (let i = 1; i < data.length; i++) {
-    const code = String(data[i][0]).trim();
+    const rawCode = String(data[i][0] || '').trim();
+    const code = /^\d+$/.test(rawCode) ? rawCode.padStart(5, '0') : rawCode;
     if (code) {
       map.set(code, {
         name: String(data[i][1]).trim(),
@@ -585,11 +595,68 @@ function loadStudentsMap_(ss) {
   return map;
 }
 
+/**
+ * Self-heals misaligned headers (e.g. legacy Students header), enforces Plain Text '@'
+ * on 5-digit StudentIDs, adds missing TotalQ header on Protected_Keys, and syncs
+ * ExamIDs into the Exams sheet if present.
+ */
+function ensureSheetHeadersAndFormats_(ss) {
+  const studSh = ss.getSheetByName(SHEET_STUDENTS);
+  if (studSh) {
+    if (studSh.getLastRow() === 0) {
+      studSh.appendRow(['StudentID', 'Name', 'Classroom', 'SeatNo']);
+    } else {
+      const hdr = studSh.getRange(1, 1, 1, 4).getValues()[0].map(v => String(v || '').trim());
+      if (!hdr[0] || (hdr[1] === 'Prefix' && hdr[2] === 'FullName' && hdr[3] === 'Room')) {
+        studSh.getRange(1, 1, 1, 4).setValues([['StudentID', 'Name', 'Classroom', 'SeatNo']]);
+      }
+      if (studSh.getLastRow() >= 2) {
+        studSh.getRange(2, 1, studSh.getLastRow() - 1, 1).setNumberFormat('@');
+      }
+    }
+  }
+
+  const keysSh = ss.getSheetByName(SHEET_KEYS);
+  if (keysSh && keysSh.getLastRow() >= 1) {
+    const d1 = String(keysSh.getRange(1, 4, 1, 1).getValues()[0][0] || '').trim();
+    if (!d1) {
+      keysSh.getRange(1, 4, 1, 1).setValue('TotalQ');
+    }
+  }
+
+  const examsSh = ss.getSheetByName(SHEET_EXAMS);
+  if (examsSh) {
+    if (examsSh.getLastRow() === 0) {
+      examsSh.appendRow(['ExamID', 'Subject', 'ExamDate']);
+    }
+    const existingExamIds = new Set();
+    if (examsSh.getLastRow() >= 2) {
+      const eVals = examsSh.getRange(2, 1, examsSh.getLastRow() - 1, 1).getValues();
+      for (let i = 0; i < eVals.length; i++) {
+        const eid = String(eVals[i][0] || '').trim();
+        if (eid) existingExamIds.add(eid);
+      }
+    }
+    const allKeys = loadKeys_(ss);
+    const todayStr = new Date().toISOString().slice(0, 10);
+    Object.keys(allKeys).forEach(eid => {
+      if (eid && !existingExamIds.has(eid)) {
+        const nextRow = examsSh.getLastRow() + 1;
+        examsSh.getRange(nextRow, 1, 1, 1).setNumberFormat('@');
+        examsSh.getRange(nextRow, 1, 1, 3).setValues([[eid, eid, todayStr]]);
+        existingExamIds.add(eid);
+      }
+    });
+  }
+}
+
 // =============================================================================
 // MULTI-ROOM & INDEX PROVISIONING ENGINE
 // =============================================================================
 
 function provisionMultiRoomViews_(ss, studentsMap) {
+  ensureSheetHeadersAndFormats_(ss);
+
   if (!studentsMap || studentsMap.size === 0) {
     studentsMap = loadStudentsMap_(ss);
   }
@@ -607,6 +674,10 @@ function provisionMultiRoomViews_(ss, studentsMap) {
     indexSheet.setFrozenRows(1);
   }
 
+  const allKeys = loadKeys_(ss);
+  const keyIds = Object.keys(allKeys);
+  const defaultExamId = keyIds.length > 0 ? keyIds[keyIds.length - 1] : 'EXAM_001';
+  const keysSh = ss.getSheetByName(SHEET_KEYS);
   const provisionedRooms = [];
 
   roomList.forEach((room, idx) => {
@@ -616,24 +687,40 @@ function provisionMultiRoomViews_(ss, studentsMap) {
     if (!rSheet) {
       rSheet = ss.insertSheet(tabName);
       rSheet.getRange("A1").setValue("ชุดข้อสอบ (ExamID):");
-      rSheet.getRange("B1").setValue("EXAM_001").setNumberFormat('@').setFontWeight("bold");
+      rSheet.getRange("B1").setValue(defaultExamId).setNumberFormat('@').setFontWeight("bold");
 
       const headers = ["เลขที่", "รหัสนักเรียน", "ชื่อ - นามสกุล", "คำตอบที่อ่านได้", "คะแนน", "เต็ม", "เวลาสแกน", "สถานะ"];
       rSheet.getRange("A2:H2").setValues([headers]).setFontWeight("bold").setBackground("#F3F4F6");
-
-      rSheet.getRange("A3").setFormula(`=IFERROR(FILTER(Students!D2:D, Students!C2:C = "${room}"), "")`);
-      rSheet.getRange("B3").setFormula(`=IFERROR(FILTER(Students!A2:A, Students!C2:C = "${room}"), "")`);
-      rSheet.getRange("C3").setFormula(`=IFERROR(FILTER(Students!B2:B, Students!C2:C = "${room}"), "")`);
-
-      rSheet.getRange("D3").setFormula(
-        `=MAP(B3:INDEX(B3:B, COUNTA(B3:B)), LAMBDA(sid, ` +
-        `IF(sid="", {"", "", "", "", ""}, ` +
-        `IFERROR(CHOOSEROWS(FILTER(CHOOSECOLS(Raw_Scans!A$2:J, 9, 7, 8, 2, 10), Raw_Scans!E$2:E = $B$1, Raw_Scans!F$2:F = sid), -1), ` +
-        `{"-", "-", "-", "-", "⚠️ ยังไม่พบผลสแกน"}))))`
-      );
-
       rSheet.setFrozenRows(2);
+    } else {
+      const curExam = String(rSheet.getRange("B1").getValues()[0][0] || '').trim();
+      if (!curExam) {
+        rSheet.getRange("B1").setValue(defaultExamId);
+      }
+      rSheet.getRange("B1").setNumberFormat('@').setFontWeight("bold");
     }
+
+    if (keysSh && typeof SpreadsheetApp.newDataValidation === 'function') {
+      try {
+        const rule = SpreadsheetApp.newDataValidation()
+          .requireValueInRange(keysSh.getRange("A2:A"), true)
+          .setAllowInvalid(true)
+          .build();
+        rSheet.getRange("B1").setDataValidation(rule);
+      } catch (e) {}
+    }
+
+    rSheet.getRange("A3").setFormula(`=IFERROR(FILTER(Students!D2:D, Students!C2:C = "${room}"), "")`);
+    rSheet.getRange("B3").setFormula(`=IFERROR(FILTER(Students!A2:A, Students!C2:C = "${room}"), "")`);
+    rSheet.getRange("C3").setFormula(`=IFERROR(FILTER(Students!B2:B, Students!C2:C = "${room}"), "")`);
+
+    rSheet.getRange("D3").setFormula(
+      `=MAP(B3:INDEX(B3:B, COUNTA(B3:B)), LAMBDA(sid, ` +
+      `IF(sid="", {"", "", "", "", ""}, ` +
+      `IFERROR(CHOOSEROWS(FILTER(CHOOSECOLS(Raw_Scans!A$2:J, 9, 7, 8, 2, 10), ` +
+      `Raw_Scans!E$2:E = $B$1, TEXT(Raw_Scans!F$2:F, "00000") = TEXT(sid, "00000")), -1), ` +
+      `{"-", "-", "-", "-", "⚠️ ยังไม่พบผลสแกน"}))))`
+    );
 
     const rowIdx = idx + 2;
     indexSheet.getRange(rowIdx, 1).setValue(room);
@@ -676,10 +763,10 @@ function seedInitialDataIfEmpty_(ss) {
   }
   if (keysSh.getLastRow() < 2) {
     if (keysSh.getLastRow() === 0) {
-      keysSh.appendRow(['ExamID', 'Key', 'Weights']);
+      keysSh.appendRow(['ExamID', 'Key', 'Weights', 'TotalQ']);
     }
-    keysSh.appendRow(['EXAM_001', 'ABCDABCDABCDABCDABCD', '1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1']);
-    keysSh.appendRow(['PHYS40-2026A', 'ABCDABCDABCDABCDABCD', '1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1']);
+    keysSh.appendRow(['EXAM_001', 'ABCDABCDABCDABCDABCD', '1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1', 20]);
+    keysSh.appendRow(['PHYS40-2026A', 'ABCDABCDABCDABCDABCD', '1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1', 20]);
     seeded = true;
   }
 
@@ -692,6 +779,7 @@ function seedInitialDataIfEmpty_(ss) {
     if (studSh.getLastRow() === 0) {
       studSh.appendRow(['StudentID', 'Name', 'Classroom', 'SeatNo']);
     }
+    studSh.getRange(2, 1, 5, 1).setNumberFormat('@');
     studSh.appendRow(['10001', 'นายสมชาย ใจดี', 'ม.5/1', 1]);
     studSh.appendRow(['10002', 'นางสาวสมหญิง ศรีสยาม', 'ม.5/1', 2]);
     studSh.appendRow(['10003', 'นายณัฐวุฒิ สิทธิโชค', 'ม.5/1', 3]);

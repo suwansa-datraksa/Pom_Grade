@@ -86,7 +86,7 @@
       <div class="kpi-card">
         <div class="kpi-label">👥 นักเรียนทั้งหมด</div>
         <div class="kpi-value" id="kpiTotalStudents">-</div>
-        <div class="kpi-trend">ทุกห้องเรียนที่ลงทะเบียน</div>
+        <div class="kpi-trend" id="kpiTotalStudentsSub">ทุกห้องเรียนที่ลงทะเบียน</div>
       </div>
 
       <div class="kpi-card">
@@ -133,8 +133,6 @@
 
         <select id="selectExamFilter" class="select-dropdown">
           <option value="ALL">ข้อสอบทั้งหมด</option>
-          <option value="EXAM_001" selected>EXAM_001 (ฟิสิกส์ กลางภาค)</option>
-          <option value="EXAM_002">EXAM_002 (วิทยาศาสตร์กายภาพ)</option>
         </select>
       </div>
 
@@ -172,6 +170,7 @@
     <!-- Navigation Tabs -->
     <nav class="nav-tabs">
       <button class="nav-tab active" data-target="tab-index">ภาพรวมผลการสอบ (Index Overview)</button>
+      <button class="nav-tab" data-target="tab-noid">ผลสแกนไม่ใช้รหัส ID (<span id="badgeNoIdTabCount">0</span>)</button>
       <button class="nav-tab" data-target="tab-heatmap">แผนผังความยากง่ายข้อสอบ (Question Heatmap)</button>
       <button class="nav-tab" data-target="tab-item-analysis">สถิติรายข้อและค่าอำนาจจำแนก (Item Analysis)</button>
     </nav>
@@ -212,6 +211,44 @@
       </div>
     </section>
 
+    <!-- TAB 1B: NoID_Scans Section -->
+    <section id="tab-noid" class="tab-pane table-container">
+      <div class="table-header-bar">
+        <div>
+          <h2>ผลสแกนโหมดไม่ใช้รหัส ID (NoID_Scans)</h2>
+          <p class="text-muted text-sm">แสดงข้อมูลจากแท็บ <code>NoID_Scans</code> แยกต่างหากจากการตรวจรายชื่อนักเรียน</p>
+        </div>
+        <button id="btnExportNoIdCSV" class="btn btn-outline-dark btn-sm" title="ส่งออกผลสแกนโหมดไม่ใช้ ID เป็น CSV">
+          ส่งออก No-ID (CSV)
+        </button>
+      </div>
+
+      <div class="table-responsive">
+        <table class="data-table" id="noIdTable">
+          <thead>
+            <tr>
+              <th>ลำดับ</th>
+              <th>เลขแผ่น (SheetLabel)</th>
+              <th>รหัสชุดข้อสอบ</th>
+              <th>คะแนน</th>
+              <th>เต็ม</th>
+              <th>ร้อยละ (%)</th>
+              <th>สถานะ</th>
+              <th>เวลาสแกน</th>
+              <th>คำตอบที่อ่านได้</th>
+            </tr>
+          </thead>
+          <tbody id="noIdTableBody">
+            <tr>
+              <td colspan="9" class="text-center py-8 text-muted">
+                กำลังรอข้อมูลจากแท็บ NoID_Scans...
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
     <!-- TAB 2: Question Heatmap Section -->
     <section id="tab-heatmap" class="tab-pane">
       <div class="heatmap-container">
@@ -220,7 +257,8 @@
             <h2>แผนผังวิเคราะห์ความยากง่ายและอำนาจจำแนกรายข้อ (Heatmap)</h2>
             <p class="text-muted text-sm">แตะที่ข้อสอบเพื่อดูสถิติการเลือกตัวลวง (Distractor Breakdown) ของแต่ละข้อ</p>
           </div>
-          <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+          <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
+            <span class="badge" id="badgeHeatmapExam">รอข้อมูล...</span>
             <span class="badge" style="background-color: #DCFCE7; color: #166534;">ง่าย (p ≥ 0.8)</span>
             <span class="badge" style="background-color: #DBEAFE; color: #1E40AF;">ปานกลาง (0.4 ≤ p &lt; 0.8)</span>
             <span class="badge" style="background-color: #FEF3C7; color: #92400E;">ค่อนข้างยาก (0.2 ≤ p &lt; 0.4)</span>
@@ -238,7 +276,10 @@
     <section id="tab-item-analysis" class="tab-pane table-container">
       <div class="table-header-bar">
         <h2>ตารางวิเคราะห์คุณภาพข้อสอบรายข้อ (Item Analysis Table)</h2>
-        <span class="badge">คำนวณจากสูตรกลุ่มสูง-กลุ่มต่ำ 27%</span>
+        <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
+          <span class="badge" id="badgeItemAnalysisExam">รอข้อมูล...</span>
+          <span class="badge">คำนวณจากสูตรกลุ่มสูง-กลุ่มต่ำ 27%</span>
+        </div>
       </div>
 
       <div class="table-responsive">
@@ -301,7 +342,7 @@
         </div>
 
         <div class="modal-footer">
-          <button id="btnPrintRoom" class="btn btn-outline">🖨️ พิมพ์ใบคะแนน</button>
+          <button id="btnPrintRoom" class="btn btn-outline-dark">🖨️ พิมพ์ใบคะแนน</button>
           <button id="btnCloseModalFooter" class="btn btn-secondary">ปิดหน้าต่าง</button>
         </div>
       </div>
@@ -363,9 +404,9 @@
         </div>
 
         <div class="modal-footer" style="display: flex; justify-content: space-between; align-items: center; padding: 14px 20px;">
-          <button id="btnResetClientId" class="btn btn-outline" style="font-size: 12px;">คืนค่าเริ่มต้น</button>
+          <button id="btnResetClientId" class="btn btn-outline-dark" style="font-size: 12px;">คืนค่าเริ่มต้น</button>
           <div style="display: flex; gap: 8px;">
-            <button id="btnCloseAuthModalFooter" class="btn btn-outline">ปิด</button>
+            <button id="btnCloseAuthModalFooter" class="btn btn-outline-dark">ปิด</button>
             <button id="btnSaveClientId" class="btn btn-primary">บันทึก & เชื่อมต่อ</button>
           </div>
         </div>
