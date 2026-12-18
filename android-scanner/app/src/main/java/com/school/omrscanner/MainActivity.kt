@@ -178,14 +178,23 @@ class MainActivity : AppCompatActivity() {
 
     private fun updateAnswerKeyBanner(examId: String) {
         val key = AnswerKeyManager.getAnswerKey(this, examId)
-        if (key.isNotEmpty()) {
-            tvAnswerKeyStatus.text = "✅ เฉลยพร้อมแล้ว (${key.length} ข้อ) — ถ่ายเสร็จคำนวณคะแนนทันที"
-            tvAnswerKeyStatus.setBackgroundColor(Color.parseColor("#DCFCE7"))
-            tvAnswerKeyStatus.setTextColor(Color.parseColor("#166534"))
-        } else {
-            tvAnswerKeyStatus.text = "⚠️ ยังไม่มีเฉลยของ $examId — กด 'ดึงเฉลยจาก Sheet' หรือ 'สแกนใบเฉลย'"
-            tvAnswerKeyStatus.setBackgroundColor(Color.parseColor("#FEF3C7"))
-            tvAnswerKeyStatus.setTextColor(Color.parseColor("#92400E"))
+        val expectedQuestions = TemplateFactory.getActiveTemplate(this, examId).questions.size
+        when {
+            key.isEmpty() -> {
+                tvAnswerKeyStatus.text = "⚠️ ยังไม่มีเฉลยของ $examId — กด 'ดึงเฉลยจาก Sheet' หรือ 'สแกนใบเฉลย'"
+                tvAnswerKeyStatus.setBackgroundColor(Color.parseColor("#FEF3C7"))
+                tvAnswerKeyStatus.setTextColor(Color.parseColor("#92400E"))
+            }
+            key.length != expectedQuestions -> {
+                tvAnswerKeyStatus.text = "⚠️ เฉลยมี ${key.length} ข้อ แต่กระดาษตั้งไว้ $expectedQuestions ข้อ — กด 'สแกนใบเฉลย' หรือแก้ให้ครบ"
+                tvAnswerKeyStatus.setBackgroundColor(Color.parseColor("#FEF3C7"))
+                tvAnswerKeyStatus.setTextColor(Color.parseColor("#92400E"))
+            }
+            else -> {
+                tvAnswerKeyStatus.text = "✅ เฉลยพร้อมแล้ว (${key.length} ข้อ) — ถ่ายเสร็จคำนวณคะแนนทันที"
+                tvAnswerKeyStatus.setBackgroundColor(Color.parseColor("#DCFCE7"))
+                tvAnswerKeyStatus.setTextColor(Color.parseColor("#166534"))
+            }
         }
     }
 

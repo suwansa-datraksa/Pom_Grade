@@ -52,23 +52,31 @@ object OkHttpProvider {
             var currentRequest = requestWithAuth
             var response = chain.proceed(currentRequest)
 
-            // 3. Handle 302 / 307 / 308 Redirects (up to 3 hops) preserving POST method & Bearer token
+            // 3. Handle 302 / 307 / 308 Redirects (up to 3 hops)
             var hops = 0
             while ((response.code == 302 || response.code == 307 || response.code == 308) && hops < 3) {
                 val redirectUrl = response.header("Location") ?: break
+                val responseCode = response.code
                 response.close()
 
                 val newRequestBuilder = currentRequest.newBuilder()
                     .url(redirectUrl)
 
-                val authHeader = requestWithAuth.header("Authorization")
-                if (!authHeader.isNullOrEmpty()) {
-                    newRequestBuilder.header("Authorization", authHeader)
-                }
-
-                if (originalRequest.method == "POST" && originalRequest.body != null) {
-                    newRequestBuilder.post(originalRequest.body!!)
-                    newRequestBuilder.header("Content-Type", "application/json")
+                // Google Apps Script executes doPost() first, then 302-redirects to googleusercontent.com/macros/echo
+                // which requires GET (sending POST there triggers 405 Method Not Allowed).
+                if (responseCode == 302 && redirectUrl.contains("googleusercontent.com", ignoreCase = true)) {
+                    newRequestBuilder.get()
+                    newRequestBuilder.removeHeader("Content-Type")
+                    newRequestBuilder.removeHeader("Authorization")
+                } else {
+                    val authHeader = requestWithAuth.header("Authorization")
+                    if (!authHeader.isNullOrEmpty()) {
+                        newRequestBuilder.header("Authorization", authHeader)
+                    }
+                    if (originalRequest.method == "POST" && originalRequest.body != null) {
+                        newRequestBuilder.post(originalRequest.body!!)
+                        newRequestBuilder.header("Content-Type", "application/json")
+                    }
                 }
 
                 currentRequest = newRequestBuilder.build()

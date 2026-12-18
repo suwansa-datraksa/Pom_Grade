@@ -41,14 +41,14 @@ Pom Grade/
 ├── package.json
 ├── PomGrade_v1.0.0_debug.apk         # ไฟล์ติดตั้ง Android APK ล่าสุด (มีไอคอนและฟีเจอร์ครบชุด)
 ├── README.md
-├── run_all_tests.js                  # ตัวรันชุดทดสอบรวม 4 โมดูล (35/35 Tests)
+├── run_all_tests.js                  # ตัวรันชุดทดสอบรวม 4 โมดูล (36/36 Tests)
 ├── docs/
 │   └── architecture.md               # เอกสารสถาปัตยกรรมระบบ v6 ฉบับสมบูรณ์
 ├── gas-backend/                      # Google Apps Script Cloud Backend
 │   ├── Code.js
 │   ├── appsscript.json
 │   ├── README.md
-│   └── tests/gas_backend.test.js     # Unit Tests (12/12 Passed)
+│   └── tests/gas_backend.test.js     # Unit Tests (13/13 Passed)
 ├── android-scanner/                  # แอปสแกน OMR Android รุ่นใช้งานจริง (Kotlin + OpenCV)
 │   ├── README.md
 │   ├── test_phase4_sync.js           # Persistence & 302 Redirect Tests (3/3 Passed)
@@ -88,10 +88,16 @@ Pom Grade/
 ```bash
 node run_all_tests.js
 ```
-* **Phase 1 (`gas-backend/tests/gas_backend.test.js`):** 12/12 Passed (`Raw_Scans`, `NoID_Scans`, `Protected_Keys` get/save, `Room_XXX` auto-provisioning)
+* **Phase 1 (`gas-backend/tests/gas_backend.test.js`):** 13/13 Passed (`Raw_Scans`, `NoID_Scans`, `Protected_Keys` get/save, `Room_XXX` auto-provisioning, Unicode Exam ID)
 * **Phase 2 (`web-console/tests/test_pdf_generator.js`):** 13/13 Passed (Fiducials, Timing Tracks, Presets 20/40/60/100Q & Custom 120Q, JSON Schema, PDF buffer)
 * **Phase 4 (`android-scanner/test_phase4_sync.js`):** 3/3 Passed (HTTP 302 Auth Redirect & Sync state transitions)
 * **Phase 5 (`web-console/tests/test_analytics.js`):** 7/7 Passed (KR-20, Item Difficulty $p$, Discrimination $D$, Distractors)
+
+---
+
+## อัปเดตและการแก้ไขบัคล่าสุด (Recent Bug Fixes)
+* **Android OMR Scanner (`android-scanner`):** แก้บัค `Mat channels count (4)` ด้วยการ Warp ภาพ 1 แชนเนล Grayscale, เพิ่มความยืดหยุ่นเมื่อกล้องเอียงและรองรับหัวกระดาษโรงเรียนเพิ่มด้วย `minAreaRect` + Otsu Fallback + Convex Quad Scoring + พิกัดศูนย์กลางมาร์กเกอร์จริง, ป้องกัน App Crash/OOM, แสดงการ์ด Error สีแดงค้างหน้าจอพร้อมค้างสถานะ 6 วินาที, แก้การ Redirect `HTTP 302` (`GET`) และซิงค์โดยไม่บังคับ OAuth, อัปเดต URL GAS พร้อม Migrate URL เก่าอัตโนมัติ และรองรับการตัดวงเล็บ `()` ในค่า `weights` — ดูรายละเอียดใน [`android-scanner/README.md`](android-scanner/README.md)
+* **Google Apps Script Backend (`gas-backend`):** ปรับ `RE_EXAM` ให้รองรับตัวอักษร Unicode/ภาษาไทย เช่น `ว32104` ในทุก Endpoint พร้อม Unit Test 13/13 — ดูรายละเอียดใน [`gas-backend/README.md`](gas-backend/README.md)
 
 ---
 **จัดทำโดย ครูสุวรรณษา เดชรักษา**

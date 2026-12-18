@@ -6,19 +6,23 @@ import org.opencv.core.Mat
 import org.opencv.core.MatOfPoint
 import org.opencv.core.MatOfPoint2f
 import org.opencv.core.Point
+import org.opencv.core.Rect
 import org.opencv.core.Size
 import org.opencv.imgproc.Imgproc
 import kotlin.math.abs
+import kotlin.math.atan2
+import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.sqrt
 
 /**
  * Stage 1: OpenCV-based Marker Detection & Geometric Rectification Engine.
  *
- * Responsibilities:
- *  1. Adaptive thresholding and contour hierarchy filtering to detect 4 corner fiducials.
- *  2. Distinguish the 14x14 mm Top-Left fiducial from the 8x8 mm fiducials.
- *  3. Auto-orient / rotate frame if rotated 90, 180, or 270 degrees.
- *  4. Warp perspective to standard 1000x1414 px canonical plane.
+ * Improvements:
+ * - Normalizes resolution before contour detection so low-res preview and high-res shutter behave identically.
+ * - Filters solid dark square fiducials using rotation-invariant minAreaRect + interior darkness check.
+ * - Selects the best 4-marker convex quad without rigid quadrant assumptions (tolerates tilt & off-center framing).
+ * - Warps strictly 1-channel Grayscale (CV_8UC1) to exact fiducial center coordinates on A4 [210x297 mm].
  *
  * Credit: จัดทำโดย ครูสุวรรณษา เดชรักษา
  */
@@ -27,235 +31,368 @@ class MarkerDetector {
     companion object {
         const val CANONICAL_WIDTH = 1000.0
         const val CANONICAL_HEIGHT = 1414.0
-        private const val AREA_RATIO_THRESHOLD = 2.0 // (14/8)^2 = 3.0625
+        private const val MAX_PROCESS_DIM = 1400.0
+        private const val AREA_RATIO_THRESHOLD = 1.55 // (14/8)^2 = 3.0625, allow perspective variance
+
+        // True printed fiducial center coordinates on A4 (210x297 mm):
+        // TL box (12,12,14,14) -> center (19, 19)
+        // TR box (190,12,8,8) -> center (194, 16)
+        // BR box (190,277,8,8) -> center (194, 281)
+        // BL box (12,277,8,8) -> center (16, 281)
+        private const val TL_CENTER_X_MM = 19.0
+        private const val TL_CENTER_Y_MM = 19.0
+        private const val TR_CENTER_X_MM = 194.0
+        private const val TR_CENTER_Y_MM = 16.0
+        private const val BR_CENTER_X_MM = 194.0
+        private const val BR_CENTER_Y_MM = 281.0
+        private const val BL_CENTER_X_MM = 16.0
+        private const val BL_CENTER_Y_MM = 281.0
     }
 
     data class DetectionResult(
         val warpedCanonical: Mat,
         val rotationAngle: Int, // 0, 90, 180, 270
-        val detectedCorners: List<Point>, // TL, TR, BR, BL in source image
-        val confidence: Double
+        val detectedCorners: List<Point>, // TL, TR, BR, BL in processed image
+        val confidence: Double,
+        val normalizedCorners: List<Point> = emptyList() // TL, TR, BR, BL normalized [0..1]
     )
 
     data class DetectedMarker(
         val center: Point,
-        val area: Double,
-        val contour: MatOfPoint2f
+        val area: Double
+    )
+
+    private data class QuadMatch(
+        val orderedCorners: List<DetectedMarker>, // TL, TR, BR, BL
+        val score: Double,
+        val hasDistinctLargeMarker: Boolean
     )
 
     /**
-     * Executes the complete fiducial detection and perspective rectification pipeline.
-     *
-     * @param inputMat Input camera frame (RGBA or BGR or Grayscale)
-     * @return DetectionResult containing warped 1000x1414 Mat, or null if 4 markers not found
+     * Executes fiducial detection and perspective rectification pipeline.
+     * Always outputs a 1-channel Grayscale Mat (1000 x 1414 px), or null if 4 markers not found.
      */
     fun processFrame(inputMat: Mat): DetectionResult? {
-        val gray = Mat()
-        if (inputMat.channels() > 1) {
-            Imgproc.cvtColor(inputMat, gray, Imgproc.COLOR_RGBA2GRAY)
-        } else {
-            inputMat.copyTo(gray)
+        if (inputMat.empty() || inputMat.width() < 32 || inputMat.height() < 32) {
+            return null
         }
 
-        // 1. Preprocessing: Gaussian Blur + Adaptive Thresholding
+        val workMat = Mat()
+        val gray = Mat()
+        var ownsWorkMat = false
+
+        try {
+            val maxDim = max(inputMat.width(), inputMat.height()).toDouble()
+            if (maxDim > MAX_PROCESS_DIM) {
+                val scale = MAX_PROCESS_DIM / maxDim
+                val newW = (inputMat.width() * scale).toInt().coerceAtLeast(32)
+                val newH = (inputMat.height() * scale).toInt().coerceAtLeast(32)
+                Imgproc.resize(inputMat, workMat, Size(newW.toDouble(), newH.toDouble()), 0.0, 0.0, Imgproc.INTER_AREA)
+                ownsWorkMat = true
+            } else {
+                inputMat.copyTo(workMat)
+                ownsWorkMat = true
+            }
+
+            when (workMat.channels()) {
+                1 -> workMat.copyTo(gray)
+                3 -> Imgproc.cvtColor(workMat, gray, Imgproc.COLOR_BGR2GRAY)
+                else -> Imgproc.cvtColor(workMat, gray, Imgproc.COLOR_RGBA2GRAY)
+            }
+
+            val imgW = gray.width()
+            val imgH = gray.height()
+
+            // Pass 1: Resolution-proportional adaptive thresholding
+            val candidatesPass1 = extractCandidates(gray, useOtsuFallback = false)
+            var bestQuad = selectBestFiducialQuad(candidatesPass1, imgW, imgH)
+
+            // Pass 2: Global Otsu fallback for harsh shadows or uneven classroom lighting
+            if (bestQuad == null) {
+                val candidatesPass2 = extractCandidates(gray, useOtsuFallback = true)
+                bestQuad = selectBestFiducialQuad(candidatesPass2, imgW, imgH)
+            }
+
+            if (bestQuad == null) {
+                return null
+            }
+
+            val orderedMarkers = bestQuad.orderedCorners
+            val tl = orderedMarkers[0].center
+            val cx = orderedMarkers.map { it.center.x }.average()
+            val cy = orderedMarkers.map { it.center.y }.average()
+
+            val rotationAngle = when {
+                tl.x <= cx && tl.y <= cy -> 0
+                tl.x > cx && tl.y <= cy -> 90
+                tl.x > cx && tl.y > cy -> 180
+                else -> 270
+            }
+
+            val srcPtsMat = MatOfPoint2f(
+                orderedMarkers[0].center,
+                orderedMarkers[1].center,
+                orderedMarkers[2].center,
+                orderedMarkers[3].center
+            )
+
+            val scaleX = CANONICAL_WIDTH / 210.0
+            val scaleY = CANONICAL_HEIGHT / 297.0
+            val dstPtsMat = MatOfPoint2f(
+                Point(TL_CENTER_X_MM * scaleX, TL_CENTER_Y_MM * scaleY),
+                Point(TR_CENTER_X_MM * scaleX, TR_CENTER_Y_MM * scaleY),
+                Point(BR_CENTER_X_MM * scaleX, BR_CENTER_Y_MM * scaleY),
+                Point(BL_CENTER_X_MM * scaleX, BL_CENTER_Y_MM * scaleY)
+            )
+
+            val transformMatrix = Imgproc.getPerspectiveTransform(srcPtsMat, dstPtsMat)
+            val warpedResult = Mat(CANONICAL_HEIGHT.toInt(), CANONICAL_WIDTH.toInt(), CvType.CV_8UC1)
+            Imgproc.warpPerspective(
+                gray,
+                warpedResult,
+                transformMatrix,
+                Size(CANONICAL_WIDTH, CANONICAL_HEIGHT),
+                Imgproc.INTER_LINEAR
+            )
+
+            srcPtsMat.release()
+            dstPtsMat.release()
+            transformMatrix.release()
+
+            val normalized = orderedMarkers.map { m ->
+                Point((m.center.x / imgW.toDouble()).coerceIn(0.0, 1.0), (m.center.y / imgH.toDouble()).coerceIn(0.0, 1.0))
+            }
+
+            val confidence = if (bestQuad.hasDistinctLargeMarker) 0.98 else 0.85
+
+            return DetectionResult(
+                warpedCanonical = warpedResult,
+                rotationAngle = rotationAngle,
+                detectedCorners = orderedMarkers.map { it.center },
+                confidence = confidence,
+                normalizedCorners = normalized
+            )
+        } finally {
+            gray.release()
+            if (ownsWorkMat) {
+                workMat.release()
+            }
+        }
+    }
+
+    private fun extractCandidates(gray: Mat, useOtsuFallback: Boolean): List<DetectedMarker> {
         val blurred = Mat()
-        Imgproc.GaussianBlur(gray, blurred, Size(5.0, 5.0), 0.0)
-
         val thresh = Mat()
-        Imgproc.adaptiveThreshold(
-            blurred,
-            thresh,
-            255.0,
-            Imgproc.ADAPTIVE_THRESH_GAUSSIAN_C,
-            Imgproc.THRESH_BINARY_INV,
-            19,
-            5.0
-        )
-
-        // 2. Contour Hierarchy Filtering
-        val contours = mutableListOf<MatOfPoint>()
         val hierarchy = Mat()
-        Imgproc.findContours(thresh, contours, hierarchy, Imgproc.RETR_TREE, Imgproc.CHAIN_APPROX_SIMPLE)
+        val contours = mutableListOf<MatOfPoint>()
 
-        val candidateMarkers = mutableListOf<DetectedMarker>()
-        val totalFrameArea = inputMat.width() * inputMat.height()
+        try {
+            Imgproc.GaussianBlur(gray, blurred, Size(5.0, 5.0), 0.0)
 
-        for (cnt in contours) {
-            val cnt2f = MatOfPoint2f(*cnt.toArray())
-            val peri = Imgproc.arcLength(cnt2f, true)
-            val approx = MatOfPoint2f()
-            Imgproc.approxPolyDP(cnt2f, approx, 0.04 * peri, true)
+            if (useOtsuFallback) {
+                Imgproc.threshold(blurred, thresh, 0.0, 255.0, Imgproc.THRESH_BINARY_INV + Imgproc.THRESH_OTSU)
+            } else {
+                var blockSize = (gray.width() / 24).coerceIn(21, 55)
+                if (blockSize % 2 == 0) blockSize++
+                Imgproc.adaptiveThreshold(
+                    blurred,
+                    thresh,
+                    255.0,
+                    Imgproc.ADAPTIVE_THRESH_GAUSSIAN_C,
+                    Imgproc.THRESH_BINARY_INV,
+                    blockSize,
+                    8.0
+                )
+            }
 
-            // Fiducial markers must be quadrilaterals (4 vertices)
-            if (approx.total() == 4L) {
-                val area = Imgproc.contourArea(approx)
-                // Filter out contours that are too small (<0.01% of frame) or too large (>10% of frame)
-                if (area > (totalFrameArea * 0.0001) && area < (totalFrameArea * 0.10)) {
-                    val rect = Imgproc.boundingRect(MatOfPoint(*approx.toArray()))
-                    val aspectRatio = rect.width.toDouble() / rect.height.toDouble()
-                    // Must be square-like (aspect ratio ~ 1.0)
-                    if (aspectRatio in 0.70..1.40) {
-                        val moments = Imgproc.moments(approx)
-                        if (moments._m00 > 0.0) {
-                            val cx = moments._m10 / moments._m00
-                            val cy = moments._m01 / moments._m00
-                            candidateMarkers.add(DetectedMarker(Point(cx, cy), area, approx))
+            Imgproc.findContours(thresh, contours, hierarchy, Imgproc.RETR_TREE, Imgproc.CHAIN_APPROX_SIMPLE)
+
+            val rawCandidates = mutableListOf<DetectedMarker>()
+            val imgW = gray.width()
+            val imgH = gray.height()
+            val totalFrameArea = imgW.toDouble() * imgH.toDouble()
+            val minArea = totalFrameArea * 0.00012
+            val maxArea = totalFrameArea * 0.06
+
+            for (cnt in contours) {
+                val cnt2f = MatOfPoint2f(*cnt.toArray())
+                val area = Imgproc.contourArea(cnt2f)
+                if (area <= minArea || area >= maxArea) {
+                    cnt2f.release()
+                    cnt.release()
+                    continue
+                }
+
+                val peri = Imgproc.arcLength(cnt2f, true)
+                val approx = MatOfPoint2f()
+                Imgproc.approxPolyDP(cnt2f, approx, 0.045 * peri, true)
+
+                val vertexCount = approx.total()
+                if (vertexCount in 4L..6L) {
+                    val rotRect = Imgproc.minAreaRect(cnt2f)
+                    val rw = rotRect.size.width
+                    val rh = rotRect.size.height
+                    val minSide = min(rw, rh)
+                    val maxSide = max(rw, rh)
+
+                    if (minSide >= 6.0 && maxSide / minSide <= 1.75) {
+                        val extent = area / (rw * rh)
+                        if (extent >= 0.60) {
+                            val cx = rotRect.center.x
+                            val cy = rotRect.center.y
+
+                            // Verify the interior patch is solid dark (eliminates hollow Word frames & white boxes)
+                            if (isSolidDarkInterior(gray, cx, cy, minSide)) {
+                                rawCandidates.add(DetectedMarker(Point(cx, cy), area))
+                            }
+                        }
+                    }
+                }
+
+                approx.release()
+                cnt2f.release()
+                cnt.release()
+            }
+
+            // Deduplicate overlapping nested contours by keeping the larger contour
+            val dedupRadiusSq = (min(imgW, imgH) * 0.03) * (min(imgW, imgH) * 0.03)
+            val deduplicated = mutableListOf<DetectedMarker>()
+            for (cand in rawCandidates.sortedByDescending { it.area }) {
+                if (deduplicated.none { distanceSq(it.center, cand.center) < dedupRadiusSq }) {
+                    deduplicated.add(cand)
+                }
+            }
+            return deduplicated
+        } finally {
+            blurred.release()
+            thresh.release()
+            hierarchy.release()
+        }
+    }
+
+    private fun isSolidDarkInterior(gray: Mat, cx: Double, cy: Double, minSide: Double): Boolean {
+        val half = (minSide * 0.22).toInt().coerceAtLeast(2)
+        val x1 = (cx.toInt() - half).coerceIn(0, gray.width() - 1)
+        val y1 = (cy.toInt() - half).coerceIn(0, gray.height() - 1)
+        val x2 = (cx.toInt() + half).coerceIn(x1 + 1, gray.width())
+        val y2 = (cy.toInt() + half).coerceIn(y1 + 1, gray.height())
+        val w = x2 - x1
+        val h = y2 - y1
+        if (w <= 0 || h <= 0) return false
+
+        val sub = gray.submat(Rect(x1, y1, w, h))
+        val meanScalar = Core.mean(sub)
+        sub.release()
+        return meanScalar.`val`[0] < 135.0
+    }
+
+    /**
+     * Evaluates combinations of top marker candidates to locate the best A4 corner quadrilateral
+     * regardless of tilt, framing offset, or 90/180/270 rotation. Never throws on degenerate geometry.
+     */
+    private fun selectBestFiducialQuad(
+        candidates: List<DetectedMarker>,
+        width: Int,
+        height: Int
+    ): QuadMatch? {
+        if (candidates.size < 4) return null
+
+        val pool = candidates.sortedByDescending { it.area }.take(14)
+        val totalFrameArea = width.toDouble() * height.toDouble()
+        var bestMatch: QuadMatch? = null
+
+        val n = pool.size
+        for (i in 0 until n - 3) {
+            for (j in i + 1 until n - 2) {
+                for (k in j + 1 until n - 1) {
+                    for (m in k + 1 until n) {
+                        val four = listOf(pool[i], pool[j], pool[k], pool[m])
+                        val match = evaluateQuad(four, totalFrameArea) ?: continue
+                        if (bestMatch == null || match.score > bestMatch.score) {
+                            bestMatch = match
                         }
                     }
                 }
             }
         }
 
-        // Clean up temporary Mats
-        blurred.release()
-        thresh.release()
-        hierarchy.release()
-
-        // 3. Cluster and find the 4 outermost corner markers
-        if (candidateMarkers.size < 4) {
-            gray.release()
-            return null
-        }
-
-        val fourCorners = selectFourCorners(candidateMarkers, inputMat.width(), inputMat.height())
-        if (fourCorners == null) {
-            gray.release()
-            return null
-        }
-
-        // 4. Orientation & Top-Left 14x14 mm Marker Identification
-        // The Top-Left marker area is ~3x larger than the 8x8 mm markers
-        val sortedByArea = fourCorners.sortedByDescending { it.area }
-        val largestMarker = sortedByArea[0]
-        val secondLargest = sortedByArea[1]
-
-        // Check area ratio
-        val areaRatio = largestMarker.area / secondLargest.area
-        val hasDistinctLargeMarker = areaRatio >= AREA_RATIO_THRESHOLD
-
-        // Determine orientation based on quadrant location of the largest marker
-        val centerFrameX = inputMat.width() / 2.0
-        val centerFrameY = inputMat.height() / 2.0
-
-        val rotationAngle = when {
-            largestMarker.center.x <= centerFrameX && largestMarker.center.y <= centerFrameY -> 0   // Top-Left (Normal)
-            largestMarker.center.x > centerFrameX && largestMarker.center.y <= centerFrameY -> 90   // Top-Right (Rotated 90 deg)
-            largestMarker.center.x > centerFrameX && largestMarker.center.y > centerFrameY -> 180   // Bottom-Right (Rotated 180 deg)
-            else -> 270 // Bottom-Left (Rotated 270 deg)
-        }
-
-        // 5. Rotate Frame to Canonical Orientation if necessary
-        val properlyOrientedMat = Mat()
-        when (rotationAngle) {
-            0 -> inputMat.copyTo(properlyOrientedMat)
-            90 -> Core.rotate(inputMat, properlyOrientedMat, Core.ROTATE_90_COUNTERCLOCKWISE)
-            180 -> Core.rotate(inputMat, properlyOrientedMat, Core.ROTATE_180)
-            270 -> Core.rotate(inputMat, properlyOrientedMat, Core.ROTATE_90_CLOCKWISE)
-        }
-
-        // 6. Map source corner points ordered: TL, TR, BR, BL
-        val orderedSourcePts = orderCornerPoints(fourCorners.map { it.center }, rotationAngle, inputMat.width(), inputMat.height())
-
-        // 7. Compute Perspective Transform to standard 1000 x 1414 px
-        val srcPtsMat = MatOfPoint2f(
-            orderedSourcePts[0],
-            orderedSourcePts[1],
-            orderedSourcePts[2],
-            orderedSourcePts[3]
-        )
-
-        val dstPtsMat = MatOfPoint2f(
-            Point(0.0, 0.0),
-            Point(CANONICAL_WIDTH, 0.0),
-            Point(CANONICAL_WIDTH, CANONICAL_HEIGHT),
-            Point(0.0, CANONICAL_HEIGHT)
-        )
-
-        val transformMatrix = Imgproc.getPerspectiveTransform(srcPtsMat, dstPtsMat)
-        val warpedResult = Mat()
-        Imgproc.warpPerspective(
-            inputMat,
-            warpedResult,
-            transformMatrix,
-            Size(CANONICAL_WIDTH, CANONICAL_HEIGHT),
-            Imgproc.INTER_LINEAR
-        )
-
-        // Clean up
-        gray.release()
-        properlyOrientedMat.release()
-        srcPtsMat.release()
-        dstPtsMat.release()
-        transformMatrix.release()
-
-        val confidence = if (hasDistinctLargeMarker) 0.98 else 0.85
-
-        return DetectionResult(
-            warpedCanonical = warpedResult,
-            rotationAngle = rotationAngle,
-            detectedCorners = orderedSourcePts,
-            confidence = confidence
-        )
+        return bestMatch
     }
 
-    /**
-     * Clusters candidate markers into 4 quadrants to pick the most extreme outer corners.
-     */
-    private fun selectFourCorners(
-        candidates: List<DetectedMarker>,
-        width: Int,
-        height: Int
-    ): List<DetectedMarker>? {
-        val midX = width / 2.0
-        val midY = height / 2.0
+    private fun evaluateQuad(four: List<DetectedMarker>, totalFrameArea: Double): QuadMatch? {
+        val cx = four.map { it.center.x }.average()
+        val cy = four.map { it.center.y }.average()
 
-        val tlList = candidates.filter { it.center.x <= midX && it.center.y <= midY }
-        val trList = candidates.filter { it.center.x > midX && it.center.y <= midY }
-        val brList = candidates.filter { it.center.x > midX && it.center.y > midY }
-        val blList = candidates.filter { it.center.x <= midX && it.center.y > midY }
+        // Sort strictly clockwise around centroid in image space (+x right, +y down)
+        val cyclic = four.sortedBy { atan2(it.center.y - cy, it.center.x - cx) }
 
-        if (tlList.isEmpty() || trList.isEmpty() || brList.isEmpty() || blList.isEmpty()) {
-            return null
+        // Check convexity via cross-product signs of consecutive edges
+        var posCross = 0
+        var negCross = 0
+        for (idx in 0 until 4) {
+            val a = cyclic[idx].center
+            val b = cyclic[(idx + 1) % 4].center
+            val c = cyclic[(idx + 2) % 4].center
+            val cross = (b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x)
+            if (cross > 0) posCross++ else if (cross < 0) negCross++
+        }
+        if (posCross != 4 && negCross != 4) return null
+
+        // Identify the 14x14 mm Top-Left marker as the largest-area corner among the 4
+        var largestIdx = 0
+        for (idx in 1 until 4) {
+            if (cyclic[idx].area > cyclic[largestIdx].area) {
+                largestIdx = idx
+            }
         }
 
-        // In each quadrant, choose the point closest to the outer corner
-        val tl = tlList.minByOrNull { distanceSq(it.center, Point(0.0, 0.0)) }!!
-        val tr = trList.minByOrNull { distanceSq(it.center, Point(width.toDouble(), 0.0)) }!!
-        val br = brList.minByOrNull { distanceSq(it.center, Point(width.toDouble(), height.toDouble())) }!!
-        val bl = blList.minByOrNull { distanceSq(it.center, Point(0.0, height.toDouble())) }!!
+        val ordered = List(4) { idx -> cyclic[(largestIdx + idx) % 4] }
+        val p0 = ordered[0].center // TL
+        val p1 = ordered[1].center // TR
+        val p2 = ordered[2].center // BR
+        val p3 = ordered[3].center // BL
 
-        return listOf(tl, tr, br, bl)
+        val topLen = dist(p0, p1)
+        val rightLen = dist(p1, p2)
+        val botLen = dist(p2, p3)
+        val leftLen = dist(p3, p0)
+
+        if (min(min(topLen, botLen), min(leftLen, rightLen)) < 40.0) return null
+
+        val horizRatio = topLen / botLen
+        val vertRatio = leftLen / rightLen
+        if (horizRatio !in 0.50..2.00 || vertRatio !in 0.50..2.00) return null
+
+        val avgHoriz = (topLen + botLen) / 2.0
+        val avgVert = (leftLen + rightLen) / 2.0
+        val whRatio = avgHoriz / avgVert
+        // Printed fiducial span ratio is ~176.5 / 263.5 = 0.67; allow wide tilt perspective range
+        if (whRatio !in 0.38..1.25) return null
+
+        // Shoelace quad area
+        val quadArea = 0.5 * abs(
+            (p0.x * p1.y - p1.x * p0.y) +
+            (p1.x * p2.y - p2.x * p1.y) +
+            (p2.x * p3.y - p3.x * p2.y) +
+            (p3.x * p0.y - p0.x * p3.y)
+        )
+        if (quadArea < totalFrameArea * 0.08) return null
+
+        // Score favors large valid paper quad + clear 14x14 TL vs 8x8 area contrast + realistic aspect ratio
+        val otherAreasSorted = listOf(ordered[1].area, ordered[2].area, ordered[3].area).sorted()
+        val medianOther = otherAreasSorted[1].coerceAtLeast(1.0)
+        val tlRatio = ordered[0].area / medianOther
+        val hasDistinctLarge = tlRatio >= AREA_RATIO_THRESHOLD
+        val tlBonus = if (hasDistinctLarge) 2.5 else 1.0
+        val aspectDiff = abs(whRatio - 0.67)
+        val aspectBonus = (1.5 - aspectDiff).coerceIn(0.6, 1.5)
+
+        val score = quadArea * tlBonus * aspectBonus
+        return QuadMatch(ordered, score, hasDistinctLarge)
     }
 
-    /**
-     * Sorts 4 points into canonical clockwise order starting at Top-Left:
-     * [0] = Top-Left
-     * [1] = Top-Right
-     * [2] = Bottom-Right
-     * [3] = Bottom-Left
-     */
-    private fun orderCornerPoints(
-        pts: List<Point>,
-        rotationAngle: Int,
-        width: Int,
-        height: Int
-    ): List<Point> {
-        // Center of mass
-        val cx = pts.map { it.x }.average()
-        val cy = pts.map { it.y }.average()
-
-        val tl = pts.first { it.x <= cx && it.y <= cy }
-        val tr = pts.first { it.x > cx && it.y <= cy }
-        val br = pts.first { it.x > cx && it.y > cy }
-        val bl = pts.first { it.x <= cx && it.y > cy }
-
-        return when (rotationAngle) {
-            0 -> listOf(tl, tr, br, bl)
-            90 -> listOf(bl, tl, tr, br)
-            180 -> listOf(br, bl, tl, tr)
-            270 -> listOf(tr, br, bl, tl)
-            else -> listOf(tl, tr, br, bl)
-        }
+    private fun dist(p1: Point, p2: Point): Double {
+        return sqrt(distanceSq(p1, p2))
     }
 
     private fun distanceSq(p1: Point, p2: Point): Double {
@@ -264,4 +401,3 @@ class MarkerDetector {
         return dx * dx + dy * dy
     }
 }
-

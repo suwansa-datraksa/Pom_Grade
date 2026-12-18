@@ -57,7 +57,7 @@ const NO_ID_SCAN_HEADERS = [
 const TEXT_COLS = [1, 2, 3, 4, 5, 6, 9, 10]; // Columns requiring Plain text format
 
 const RE_ID = /^[A-Za-z0-9._-]{8,64}$/;
-const RE_EXAM = /^[A-Za-z0-9._-]{1,40}$/;
+const RE_EXAM = /^[\p{L}\p{M}0-9._\-\s]{1,50}$/u;
 const RE_STUDENT = /^[0-9]{5}$/;
 const RE_ANS = /^[0-4\-*?A-Za-z]+$/;
 

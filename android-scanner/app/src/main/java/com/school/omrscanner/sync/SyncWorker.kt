@@ -44,7 +44,7 @@ class SyncWorker(
 ) : CoroutineWorker(appContext, workerParams) {
 
     companion object {
-        const val DEFAULT_GAS_URL = "https://script.google.com/macros/s/AKfycbzZZA0oQaQ7CWnclf9Hs4tK4h8SQTDUHhkzBYUTlGupEPBZLItCYxmOvuV4zyDrLBUIIg/exec"
+        const val DEFAULT_GAS_URL = "https://script.google.com/macros/s/AKfycbz20oI_KB7Q8QW2g24Qmm3rIzSAHwpUphp6cvhfleJNL_-bXmwv9482Vu9Hks305VA3iA/exec"
         private const val WORK_NAME = "PomGradeScanSyncWork"
         private const val NOTIFICATION_CHANNEL_ID = "pom_grade_sync_channel"
         private const val NOTIFICATION_ID = 2001
@@ -87,20 +87,10 @@ class SyncWorker(
         val jitterMs = Random.nextLong(100, 1000)
         delay(jitterMs)
 
-        // 3. Obtain Token & Create Authenticated Retrofit Client
+        // 3. Obtain OAuth Token silently if signed in (also allow public Anyone GAS Web App sync without login)
         val authProvider = GoogleAuthProvider(applicationContext)
-        if (!authProvider.isUserSignedIn()) {
-            showAuthNotification()
-            return Result.retry()
-        }
-
-        // Silent refresh if needed
-        val token = authProvider.getCachedToken()
-            ?: authProvider.fetchFreshAccessToken().getOrNull()
-
-        if (token == null) {
-            showAuthNotification()
-            return Result.retry()
+        if (authProvider.isUserSignedIn() && authProvider.getCachedToken() == null) {
+            authProvider.fetchFreshAccessToken()
         }
 
         val okHttpClient = OkHttpProvider.createClient(authProvider)
@@ -171,6 +161,9 @@ class SyncWorker(
                     Result.retry()
                 }
             } else {
+                if (response.code() == 401 || response.code() == 403) {
+                    showAuthNotification()
+                }
                 Result.retry()
             }
         } catch (e: Exception) {

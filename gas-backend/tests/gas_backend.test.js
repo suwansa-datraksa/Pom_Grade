@@ -521,6 +521,45 @@ function runTests() {
     assert.strictEqual(noIdSheet.getLastRow(), 2);
   });
 
+  // Test Case K: Thai Exam ID support (e.g., ว32104) across save_key, keys, and NO_ID scans
+  runCase('Feature: Thai Exam ID (ว32104) accepted for save_key, keys, and scans', () => {
+    const thaiKeyEvent = {
+      postData: {
+        contents: JSON.stringify({
+          action: 'save_key',
+          exam_id: 'ว32104',
+          key: 'ABCDABCDABCDABCDABCD'
+        })
+      }
+    };
+    const resKey = JSON.parse(context.doPost(thaiKeyEvent).getContent());
+    assert.strictEqual(resKey.success, true);
+    assert.strictEqual(resKey.exam_id, 'ว32104');
+
+    const getThai = JSON.parse(context.doGet({ parameter: { action: 'keys', exam_id: 'ว32104' } }).getContent());
+    assert.strictEqual(getThai.keys['ว32104'].key, 'ABCDABCDABCDABCDABCD');
+
+    const thaiScanEvent = {
+      postData: {
+        contents: JSON.stringify({
+          records: [{
+            scan_id: 'thai_exam_uuid_01',
+            exam_id: 'ว32104',
+            student_code: 'NOID-001',
+            device_id: 'pixel7_omr_unit_test',
+            scan_mode: 'NO_ID',
+            ans: 'ABCDABCDABCDABCDABCD',
+            scanned_at: Date.now()
+          }]
+        })
+      }
+    };
+    const resScan = JSON.parse(context.doPost(thaiScanEvent).getContent());
+    assert.strictEqual(resScan.success, true);
+    assert.strictEqual(resScan.inserted, 1);
+    assert.strictEqual(resScan.results[0].score, 20);
+  });
+
   console.log('\n-----------------------------------------------------------------');
   console.log(` SUMMARY: ${passedCount}/${totalCount} TESTS PASSED`);
   console.log('-----------------------------------------------------------------\n');

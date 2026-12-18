@@ -80,16 +80,53 @@ class BubbleEvaluator {
             return BubbleMetric(center, 0.0, 0, 0)
         }
 
-        val sub = canonicalGrayMat.submat(Rect(minX, minY, roiW, roiH))
+        // Guard against non-grayscale input Mat (defensive 1-channel conversion)
+        val subRaw = canonicalGrayMat.submat(Rect(minX, minY, roiW, roiH))
+        val subGray = Mat()
+        if (subRaw.channels() == 1) {
+            subRaw.copyTo(subGray)
+        } else {
+            Imgproc.cvtColor(subRaw, subGray, if (subRaw.channels() == 3) Imgproc.COLOR_BGR2GRAY else Imgproc.COLOR_RGBA2GRAY)
+        }
+        subRaw.release()
+
         val buffer = ByteArray(roiW * roiH)
-        sub.get(0, 0, buffer)
-        sub.release()
+        subGray.get(0, 0, buffer)
+        subGray.release()
+
+        // Adaptive local paper-white estimation from slightly wider neighborhood (r * 1.6)
+        val bgR = (radiusPx * 1.6).roundToInt()
+        val bgMinX = (cx - bgR).coerceIn(0, canonicalGrayMat.width() - 1)
+        val bgMaxX = (cx + bgR).coerceIn(0, canonicalGrayMat.width() - 1)
+        val bgMinY = (cy - bgR).coerceIn(0, canonicalGrayMat.height() - 1)
+        val bgMaxY = (cy + bgR).coerceIn(0, canonicalGrayMat.height() - 1)
+        val bgW = bgMaxX - bgMinX + 1
+        val bgH = bgMaxY - bgMinY + 1
+        var darknessThreshold = 140
+
+        if (bgW > 0 && bgH > 0) {
+            val bgRaw = canonicalGrayMat.submat(Rect(bgMinX, bgMinY, bgW, bgH))
+            val bgGray = Mat()
+            if (bgRaw.channels() == 1) {
+                bgRaw.copyTo(bgGray)
+            } else {
+                Imgproc.cvtColor(bgRaw, bgGray, if (bgRaw.channels() == 3) Imgproc.COLOR_BGR2GRAY else Imgproc.COLOR_RGBA2GRAY)
+            }
+            bgRaw.release()
+
+            val bgBuf = ByteArray(bgW * bgH)
+            bgGray.get(0, 0, bgBuf)
+            bgGray.release()
+
+            val sortedLumas = IntArray(bgBuf.size) { idx -> bgBuf[idx].toInt() and 0xFF }
+            sortedLumas.sort()
+            val p80Index = ((sortedLumas.size - 1) * 0.80).roundToInt().coerceIn(0, sortedLumas.size - 1)
+            val paperWhite = sortedLumas[p80Index]
+            darknessThreshold = (paperWhite * 0.72).roundToInt().coerceIn(90, 165)
+        }
 
         var totalMask = 0
         var darkCount = 0
-
-        // Darkness threshold (Adaptive local benchmark)
-        val darknessThreshold = 140
 
         for (y in 0 until roiH) {
             val dy = (minY + y) - cy

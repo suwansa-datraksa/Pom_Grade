@@ -50,6 +50,7 @@ import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
+import kotlin.math.max
 
 /**
  * CameraActivity: Shutter-triggered CameraX OMR scanner with live fiducial alignment preview.
@@ -89,6 +90,9 @@ class CameraActivity : AppCompatActivity() {
 
     private val isProcessing = AtomicBoolean(false)
     private val lastAnalyzeTimestamp = AtomicLong(0L)
+    @Volatile
+    private var statusHoldUntilMs = 0L
+    private var isShowingErrorCard = false
 
     private var sessionScannedCount = 0
     private var currentExamId = "EXAM_001"
@@ -169,6 +173,11 @@ class CameraActivity : AppCompatActivity() {
         }
 
         btnEditLastScan.setOnClickListener {
+            if (isShowingErrorCard) {
+                cardLastResult.visibility = View.GONE
+                isShowingErrorCard = false
+                return@setOnClickListener
+            }
             val id = lastScanId
             if (!id.isNullOrEmpty()) {
                 val intent = Intent(this, ReviewActivity::class.java).apply {
@@ -292,45 +301,59 @@ class CameraActivity : AppCompatActivity() {
      */
     @SuppressLint("UnsafeOptInUsageError")
     private fun previewFiducialCheck(imageProxy: ImageProxy) {
-        if (isProcessing.get()) {
-            imageProxy.close()
-            return
-        }
+        try {
+            if (isProcessing.get()) {
+                return
+            }
 
-        val now = System.currentTimeMillis()
-        if (now - lastAnalyzeTimestamp.get() < 350L) {
-            imageProxy.close()
-            return
-        }
-        lastAnalyzeTimestamp.set(now)
+            val now = System.currentTimeMillis()
+            if (now - lastAnalyzeTimestamp.get() < 350L) {
+                return
+            }
+            lastAnalyzeTimestamp.set(now)
 
-        val bitmap = toUprightBitmap(imageProxy)
-        imageProxy.close()
+            val bitmap = toUprightBitmap(imageProxy, maxDim = 960)
+            val mat = Mat()
+            Utils.bitmapToMat(bitmap, mat)
+            bitmap.recycle()
 
-        val mat = Mat()
-        Utils.bitmapToMat(bitmap, mat)
-        bitmap.recycle()
+            val markerDetector = MarkerDetector()
+            val detection = markerDetector.processFrame(mat)
+            mat.release()
 
-        val markerDetector = MarkerDetector()
-        val detection = markerDetector.processFrame(mat)
-        mat.release()
-        detection?.warpedCanonical?.release()
+            val cornersCopy = detection?.normalizedCorners
+            detection?.warpedCanonical?.release()
 
-        if (!isProcessing.get()) {
-            runOnUiThread {
-                if (detection != null) {
-                    scannerOverlay.setState(ScannerOverlayView.State.FIDUCIALS_FOUND)
-                    tvScannerStatus.text = getString(R.string.scanner_fiducials_found)
-                } else {
-                    scannerOverlay.setState(ScannerOverlayView.State.SEARCHING)
-                    tvScannerStatus.text = getString(R.string.scanner_align_hint)
+            if (!isProcessing.get()) {
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    val holdActive = System.currentTimeMillis() < statusHoldUntilMs
+                    if (detection != null) {
+                        scannerOverlay.setDetectedQuad(cornersCopy)
+                        scannerOverlay.setState(ScannerOverlayView.State.FIDUCIALS_FOUND)
+                        if (!holdActive) {
+                            tvScannerStatus.text = getString(R.string.scanner_fiducials_found)
+                        }
+                    } else {
+                        scannerOverlay.setDetectedQuad(null)
+                        scannerOverlay.setState(ScannerOverlayView.State.SEARCHING)
+                        if (!holdActive) {
+                            tvScannerStatus.text = getString(R.string.scanner_align_hint)
+                        }
+                    }
                 }
             }
+        } catch (_: Throwable) {
+            // Never crash preview thread on transient camera/OpenCV anomalies
+        } finally {
+            try {
+                imageProxy.close()
+            } catch (_: Throwable) {}
         }
     }
 
     /**
-     * Captures a high-resolution snapshot when teacher taps the Shutter Button and grades immediately.
+     * Captures a snapshot when teacher taps the Shutter Button and grades immediately.
      */
     private fun captureAndProcess() {
         val capture = imageCapture
@@ -343,6 +366,12 @@ class CameraActivity : AppCompatActivity() {
             return
         }
 
+        if (isShowingErrorCard) {
+            cardLastResult.visibility = View.GONE
+            isShowingErrorCard = false
+        }
+        statusHoldUntilMs = 0L
+
         btnCapture.isEnabled = false
         scannerOverlay.setState(ScannerOverlayView.State.PROCESSING)
         tvScannerStatus.text = "กำลังถ่ายภาพและประมวลผล…"
@@ -352,36 +381,64 @@ class CameraActivity : AppCompatActivity() {
             object : ImageCapture.OnImageCapturedCallback() {
                 @SuppressLint("UnsafeOptInUsageError")
                 override fun onCaptureSuccess(imageProxy: ImageProxy) {
-                    val bitmap = toUprightBitmap(imageProxy)
-                    imageProxy.close()
-                    processCapturedBitmap(bitmap)
+                    var bitmap: Bitmap? = null
+                    try {
+                        bitmap = toUprightBitmap(imageProxy, maxDim = 1600)
+                    } catch (t: Throwable) {
+                        runOnUiThread {
+                            showPersistentErrorCard(
+                                "⚠️ อ่านภาพจากกล้องไม่สำเร็จ",
+                                t.message ?: "กรุณากดปุ่มถ่ายใหม่อีกครั้ง"
+                            )
+                            releaseCaptureLock("ถ่ายภาพไม่สำเร็จ — กดถ่ายใหม่")
+                        }
+                    } finally {
+                        try {
+                            imageProxy.close()
+                        } catch (_: Throwable) {}
+                    }
+
+                    if (bitmap != null) {
+                        processCapturedBitmap(bitmap)
+                    }
                 }
 
                 override fun onError(exception: ImageCaptureException) {
                     runOnUiThread {
-                        releaseCaptureLock("ไม่สามารถถ่ายภาพได้: ${exception.message}")
-                        Toast.makeText(
-                            this@CameraActivity,
-                            "ถ่ายภาพไม่สำเร็จ: ${exception.message}",
-                            Toast.LENGTH_SHORT
-                        ).show()
+                        showPersistentErrorCard(
+                            "⚠️ ถ่ายภาพไม่สำเร็จ",
+                            exception.message ?: "กล้องขัดข้อง กรุณากดถ่ายใหม่"
+                        )
+                        releaseCaptureLock("ไม่สามารถถ่ายภาพได้ — กดถ่ายใหม่")
                     }
                 }
             }
         )
     }
 
-    private fun toUprightBitmap(imageProxy: ImageProxy): Bitmap {
+    private fun toUprightBitmap(imageProxy: ImageProxy, maxDim: Int = 1600): Bitmap {
         val rawBitmap = imageProxy.toBitmap()
         val rot = imageProxy.imageInfo.rotationDegrees
-        if (rot == 0) return rawBitmap
+        val curMax = max(rawBitmap.width, rawBitmap.height).toFloat()
+        val scale = if (curMax > maxDim) maxDim / curMax else 1.0f
 
-        val matrix = Matrix().apply { postRotate(rot.toFloat()) }
-        val rotated = Bitmap.createBitmap(rawBitmap, 0, 0, rawBitmap.width, rawBitmap.height, matrix, true)
-        if (rotated != rawBitmap) {
+        if (rot == 0 && scale >= 0.99f) {
+            return rawBitmap
+        }
+
+        val matrix = Matrix().apply {
+            if (scale < 0.99f) {
+                postScale(scale, scale)
+            }
+            if (rot != 0) {
+                postRotate(rot.toFloat())
+            }
+        }
+        val transformed = Bitmap.createBitmap(rawBitmap, 0, 0, rawBitmap.width, rawBitmap.height, matrix, true)
+        if (transformed != rawBitmap) {
             rawBitmap.recycle()
         }
-        return rotated
+        return transformed
     }
 
     private fun processCapturedBitmap(bitmap: Bitmap) {
@@ -397,11 +454,10 @@ class CameraActivity : AppCompatActivity() {
 
                 if (detectionResult == null) {
                     withContext(Dispatchers.Main) {
-                        Toast.makeText(
-                            this@CameraActivity,
-                            "ไม่พบจุดมุมกระดาษครบ 4 มุม กรุณาจัดมุมให้อยู่ในกรอบแล้วกดถ่ายใหม่",
-                            Toast.LENGTH_LONG
-                        ).show()
+                        showPersistentErrorCard(
+                            "⚠️ ไม่พบจุดมุมกระดาษครบ 4 มุม",
+                            "กรุณาให้เห็นสี่เหลี่ยมดำ 4 มุมครบทั้ง 4 ด้าน (ขยับถอยหรือปรับแสง) แล้วกดถ่ายใหม่"
+                        )
                         releaseCaptureLock("ไม่พบจุดมุม 4 จุด — กดถ่ายใหม่")
                     }
                     return@launch
@@ -549,12 +605,36 @@ class CameraActivity : AppCompatActivity() {
                     triggerFeedback()
                     releaseCaptureLock(getString(R.string.scanner_success))
                 }
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
                 withContext(Dispatchers.Main) {
-                    releaseCaptureLock("เกิดข้อผิดพลาด: ${e.message}")
+                    showPersistentErrorCard(
+                        "⚠️ เกิดข้อผิดพลาดในการประมวลผล",
+                        e.message ?: e.javaClass.simpleName
+                    )
+                    releaseCaptureLock("เกิดข้อผิดพลาด — แตะ 'ปิด' หรือกดถ่ายใหม่")
                 }
             }
         }
+    }
+
+    private fun showPersistentErrorCard(title: String, detail: String) {
+        isShowingErrorCard = true
+        statusHoldUntilMs = System.currentTimeMillis() + 6000L
+
+        val errColor = Color.parseColor("#DC2626")
+        cardLastResult.strokeColor = errColor
+        ivResultStatusIcon.setImageResource(android.R.drawable.ic_dialog_alert)
+        ivResultStatusIcon.setColorFilter(errColor)
+
+        tvLastStudentId.text = title
+        tvLastScore.text = detail
+        tvLastScore.textSize = 13f
+        tvLastScore.setTextColor(errColor)
+
+        tvLastAnswersPreview.text = "กดปุ่มถ่ายใหม่ หรือแตะ 'ปิด' เพื่อซ่อน"
+        btnEditLastScan.text = "ปิด"
+        btnEditLastScan.visibility = View.VISIBLE
+        cardLastResult.visibility = View.VISIBLE
     }
 
     private fun renderInstantScoreCard(
@@ -565,6 +645,12 @@ class CameraActivity : AppCompatActivity() {
         statusFlag: String,
         needsReview: Boolean
     ) {
+        isShowingErrorCard = false
+        ivResultStatusIcon.setImageResource(android.R.drawable.checkbox_on_background)
+        tvLastScore.textSize = 20f
+        btnEditLastScan.text = "แก้ไข"
+        btnEditLastScan.visibility = View.VISIBLE
+
         tvLastStudentId.text = if (isNoIdMode) {
             "⚡ ไม่ใช้ ID • แผ่นที่: $studentCode"
         } else {

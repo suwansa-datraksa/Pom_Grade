@@ -23,7 +23,7 @@ gas-backend/
 ├── appsscript.json      # การตั้งค่าสิทธิ์และความปลอดภัย (Execute as: USER_DEPLOYING / Access: MYSELF)
 ├── README.md            # คู่มือการติดตั้ง การ Deploy และคำสั่งทดสอบ curl
 └── tests/
-    └── gas_backend.test.js  # ชุดทดสอบ Unit Test ครบทุกฟีเจอร์ (12/12 Passed)
+    └── gas_backend.test.js  # ชุดทดสอบ Unit Test ครบทุกฟีเจอร์ (13/13 Passed)
 ```
 
 ---
@@ -312,13 +312,21 @@ curl --location --post302 \
 ```bash
 node gas-backend/tests/gas_backend.test.js
 ```
-ชุดทดสอบจะทำการทดสอบครบทั้ง **12 กรณีทดสอบ**:
+ชุดทดสอบจะทำการทดสอบครบทั้ง **13 กรณีทดสอบ**:
 1. การบันทึกข้อมูล Scan แบบกลุ่มที่ถูกต้องลงใน `Raw_Scans`
 2. การคัดกรองข้อมูลซ้ำตาม `scan_id` ผ่าน Bounded Window Query
 3. การสร้างหน้า `Index` และแท็บห้องเรียน `Room_XXX` อัตโนมัติ พร้อมสูตรคำนวณ
 4. การปฏิเสธคำขอที่ไม่ถูกต้อง (Bad Format / Unknown Exam)
 5. การดึงเฉลยผ่าน `doGet?action=keys` และการบันทึก/อัปเดตเฉลยผ่าน `doPost action=save_key`
 6. การแยกบันทึกผลสแกนโหมด `NO_ID` ลงในแท็บ `NoID_Scans` และตรวจจับข้อมูลซ้ำ
+7. การรองรับรหัสข้อสอบภาษาไทย (Unicode เช่น `ว32104`) ใน `save_key`, `keys`, `Raw_Scans` และ `NoID_Scans`
+
+---
+
+## 7. ประวัติการแก้ไขบัค (Bug Fixes)
+* **รองรับรหัสชุดข้อสอบภาษาไทย / Unicode (`ว32104`):**
+  * `Code.js`: ปรับปรุง Regular Expression `RE_EXAM` เป็น `/^[\p{L}\p{M}0-9._\-\s]{1,50}$/u` เพื่อให้บันทึกและดึงข้อมูลข้อสอบที่มีตัวอักษรภาษาไทยและสระ/วรรณยุกต์ได้ทั้งใน `save_key`, `keys`, `Raw_Scans` และ `NoID_Scans`
+  * `tests/gas_backend.test.js`: เพิ่ม Unit Test กรณีที่ 13 สำหรับตรวจสอบการทำงานกับรหัสข้อสอบภาษาไทย (`ว32104`)
 
 ---
 **จัดทำโดย ครูสุวรรณษา เดชรักษา**

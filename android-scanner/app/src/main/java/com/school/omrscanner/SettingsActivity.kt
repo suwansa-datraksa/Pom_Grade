@@ -144,13 +144,16 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     companion object {
-        const val DEFAULT_GAS_URL = "https://script.google.com/macros/s/AKfycbzZZA0oQaQ7CWnclf9Hs4tK4h8SQTDUHhkzBYUTlGupEPBZLItCYxmOvuV4zyDrLBUIIg/exec"
-        private const val LEGACY_GAS_URL = "https://script.google.com/macros/s/AKfycbwOTILtFa1B5FHuaK7GtsQS6nQ0SaA1WBF627L0re3OZsWfOCdlcesDXlGRT7NjM21boA/exec"
+        const val DEFAULT_GAS_URL = "https://script.google.com/macros/s/AKfycbz20oI_KB7Q8QW2g24Qmm3rIzSAHwpUphp6cvhfleJNL_-bXmwv9482Vu9Hks305VA3iA/exec"
+        private val LEGACY_GAS_URLS = setOf(
+            "https://script.google.com/macros/s/AKfycbwOTILtFa1B5FHuaK7GtsQS6nQ0SaA1WBF627L0re3OZsWfOCdlcesDXlGRT7NjM21boA/exec",
+            "https://script.google.com/macros/s/AKfycbzZZA0oQaQ7CWnclf9Hs4tK4h8SQTDUHhkzBYUTlGupEPBZLItCYxmOvuV4zyDrLBUIIg/exec"
+        )
 
         fun resolveBackendUrl(context: Context): String {
             val prefs = context.getSharedPreferences("pom_grade_prefs", Context.MODE_PRIVATE)
             val saved = prefs.getString("gas_backend_url", "")?.trim().orEmpty()
-            return if (saved.isBlank() || saved == LEGACY_GAS_URL) {
+            return if (saved.isBlank() || saved in LEGACY_GAS_URLS) {
                 prefs.edit().putString("gas_backend_url", DEFAULT_GAS_URL).apply()
                 DEFAULT_GAS_URL
             } else {
@@ -313,9 +316,9 @@ class SettingsActivity : AppCompatActivity() {
                 val msg = if (res.isSuccess) {
                     "✓ บันทึกการตั้งค่าและอัปเดตเฉลยขึ้น Sheet เรียบร้อย"
                 } else {
-                    "✓ บันทึกการตั้งค่าแล้ว (ซิงค์เฉลยขึ้น Sheet ไม่สำเร็จ)"
+                    "✓ บันทึกในเครื่องแล้ว (ส่งขึ้น Sheet ไม่สำเร็จ: ${res.exceptionOrNull()?.message ?: "unknown"})"
                 }
-                Toast.makeText(this@SettingsActivity, msg, Toast.LENGTH_SHORT).show()
+                Toast.makeText(this@SettingsActivity, msg, Toast.LENGTH_LONG).show()
                 finish()
             }
         } else {

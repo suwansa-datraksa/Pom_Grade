@@ -83,7 +83,8 @@ object AnswerKeyManager {
 
         val weightsRaw = getAnswerWeights(context, examId)
         val parsedWeights: List<Double>? = if (weightsRaw.isNotEmpty()) {
-            val parts = weightsRaw.split(",").mapNotNull { it.trim().toDoubleOrNull() }
+            val sanitized = weightsRaw.trim().trim('(', ')', '[', ']')
+            val parts = sanitized.split(",").mapNotNull { it.trim().toDoubleOrNull() }
             if (parts.size == key.length && parts.all { it >= 0.0 }) parts else null
         } else {
             null
@@ -162,11 +163,11 @@ object AnswerKeyManager {
                     val keyStr = item.optString("key", "").trim().uppercase()
                     if (keyStr.isEmpty()) continue
 
-                    val weightsRaw = item.optString("weightsRaw", "").ifBlank {
-                        val arr = item.optJSONArray("weights")
-                        if (arr != null && arr.length() > 0) {
-                            (0 until arr.length()).joinToString(",") { idx -> arr.opt(idx).toString() }
-                        } else ""
+                    val arr = item.optJSONArray("weights")
+                    val weightsRaw = if (arr != null && arr.length() > 0) {
+                        (0 until arr.length()).joinToString(",") { idx -> arr.opt(idx).toString() }
+                    } else {
+                        item.optString("weightsRaw", "").trim().trim('(', ')', '[', ']')
                     }
                     val totalQ = item.optInt("totalQuestions", keyStr.length)
 
