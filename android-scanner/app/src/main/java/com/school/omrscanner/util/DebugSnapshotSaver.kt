@@ -6,6 +6,7 @@ import com.school.omrscanner.omr.BubbleEvaluator
 import com.school.omrscanner.omr.MarkerDetector
 import com.school.omrscanner.omr.ScanlineInterpolator
 import com.school.omrscanner.omr.TimingTrackDetector
+import com.school.omrscanner.template.TemplateFactory
 import com.school.omrscanner.template.TemplateModel
 import org.opencv.android.Utils
 import org.opencv.core.Mat
@@ -71,7 +72,8 @@ object DebugSnapshotSaver {
             val scaleY = colorMat.height().toDouble() / template.pageSize.heightMm
             val interpolator = ScanlineInterpolator()
 
-            val headerText = "POM GRADE DEBUG | Exam:$examId | Src:$sourceLabel | Tracks:${timingResult?.tracks?.size ?: 0} (miss:${timingResult?.missingCount ?: -1})"
+            val safeExamId = examId.replace(Regex("[^\\x20-\\x7E]"), "_")
+            val headerText = "POM GRADE DEBUG | Exam:$safeExamId | Src:$sourceLabel | Tracks:${timingResult?.tracks?.size ?: 0} (miss:${timingResult?.missingCount ?: -1})"
             Imgproc.putText(
                 colorMat,
                 headerText,
@@ -98,10 +100,15 @@ object DebugSnapshotSaver {
                 val idRadiusPx = (2.1 * scaleX * 0.90).roundToInt().coerceIn(5, 14)
                 val blue = Scalar(37.0, 99.0, 235.0)
                 val lightGray = Scalar(148.0, 163.0, 184.0)
-                template.studentIdMatrix.columns.forEachIndexed { colIdx, col ->
+                val (adjustedIdCols, _) = TemplateFactory.computeAdjustedStudentIdColumns(
+                    template = template,
+                    track0 = timingResult?.tracks?.firstOrNull(),
+                    scaleX = scaleX,
+                    scaleY = scaleY
+                )
+                adjustedIdCols.forEachIndexed { colIdx, col ->
                     val chosenDigit = studentIdResult.perColumnDigits.getOrNull(colIdx)
-                    col.forEachIndexed { digitIdx, bubble ->
-                        val center = Point(bubble.xMm * scaleX, bubble.yMm * scaleY)
+                    col.forEachIndexed { digitIdx, center ->
                         val isPicked = (chosenDigit == digitIdx)
                         Imgproc.circle(
                             colorMat,

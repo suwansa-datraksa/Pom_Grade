@@ -2,6 +2,8 @@ package com.school.omrscanner.template
 
 import android.content.Context
 import com.google.gson.Gson
+import com.school.omrscanner.omr.TimingTrackDetector
+import org.opencv.core.Point
 import kotlin.math.ceil
 import kotlin.math.round
 
@@ -376,5 +378,40 @@ object TemplateFactory {
             studentIdMatrix = studentIdMatrix,
             questions = questions
         )
+    }
+
+    /**
+     * Adjusts Student ID grid Y-coordinates linearly between TL fiducial center (alpha=0)
+     * and Actual Row-0 timing bar Y (alpha=1), compensating for camera tilt/perspective sag.
+     */
+    fun computeAdjustedStudentIdColumns(
+        template: TemplateModel,
+        track0: TimingTrackDetector.RowTimingTrack?,
+        scaleX: Double,
+        scaleY: Double
+    ): Pair<List<List<Point>>, Double> {
+        val nomBar0 = template.timingTracks.leftBars.firstOrNull()
+        val nominalRow0YMm = nomBar0?.centerYmm
+            ?: nomBar0?.let { it.yMm + it.heightMm / 2.0 }
+            ?: 112.0
+        val tlCenterYMm = template.fiducials.topLeft.centerYmm
+            ?: (template.fiducials.topLeft.yMm + template.fiducials.topLeft.heightMm / 2.0)
+
+        val deltaRow0Px = if (track0 != null) {
+            val actualRow0YPx = 0.80 * track0.pLeft.y + 0.20 * track0.pRight.y
+            (actualRow0YPx - nominalRow0YMm * scaleY).coerceIn(-12.0 * scaleY, 12.0 * scaleY)
+        } else {
+            0.0
+        }
+
+        val ySpanMm = (nominalRow0YMm - tlCenterYMm).coerceAtLeast(1.0)
+        val cols = template.studentIdMatrix.columns.map { col ->
+            col.map { b ->
+                val alpha = ((b.yMm - tlCenterYMm) / ySpanMm).coerceIn(0.0, 1.0)
+                val adjustedY = (b.yMm * scaleY) + alpha * deltaRow0Px
+                Point(b.xMm * scaleX, adjustedY)
+            }
+        }
+        return Pair(cols, deltaRow0Px)
     }
 }

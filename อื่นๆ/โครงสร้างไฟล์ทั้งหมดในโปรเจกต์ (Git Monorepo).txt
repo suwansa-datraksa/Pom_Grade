@@ -8,6 +8,7 @@ Pom Grade/
 ├── README.md                             # ภาพรวมระบบ Pom Grade ทั้ง 3 โมดูล
 ├── run_all_tests.bat / run_all_tests.js  # ตัวรันทดสอบรวม 4 โมดูล (36/36 Tests Passed)
 ├── server.js / เปิด_Web_Console.bat      # สคริปต์รันทดสอบ Web Console ในเครื่อง
+├── To Do.txt                             # บันทึกรายการสิ่งที่อยากทำเพิ่ม / บัครอแก้ไข
 ├── ส่งโค้ดขึ้น_GitHub.bat
 │
 ├── docs/
@@ -28,7 +29,7 @@ Pom Grade/
 │       ├── java/com/school/omrscanner/
 │       │   ├── PomGradeApp.kt            # Application entry point เริ่มต้น AppLogger & Crash Handler
 │       │   ├── MainActivity.kt           # หน้าหลัก (ดึงเฉลย, สแกนใบเฉลย, นำเข้าภาพถ่าย, เตือนจำนวนข้อไม่ตรง, เลือกโหมด ID / No-ID)
-│       │   ├── CameraActivity.kt         # กล้องกดปุ่มชัตเตอร์, นำเข้าภาพถ่าย, ลดขนาดภาพกัน OOM, การ์ด Error ค้างจอ, คิดคะแนนทันที
+│       │   ├── CameraActivity.kt         # กล้องกดปุ่มชัตเตอร์, นำเข้าภาพถ่าย, ลดขนาดภาพกัน OOM, การ์ด Error ค้างจอ, คิดคะแนนทันที (ID r=0.74x + Log)
 │       │   ├── SettingsActivity.kt       # ตั้งค่า Exam ID, URL ล่าสุด (Auto-migrate), Preset/Custom, JSON Import, ดู/แชร์ Log + Debug Snapshot
 │       │   ├── ReviewActivity.kt         # ตรวจทานแก้ไขคำตอบ (ตัวเลือกตาม Template จริง & รองรับรหัส NOID-*)
 │       │   ├── HistoryActivity.kt        # ประวัติการสแกน (รองรับโหมดปกติ และไม่ใช้ ID)
@@ -36,11 +37,11 @@ Pom Grade/
 │       │   ├── data/
 │       │   │   ├── AnswerKeyManager.kt   # แคชเฉลย, ตัดวงเล็บ () ใน weights, คิดคะแนนทันที, ซิงค์เฉลยกับ Google Sheet
 │       │   │   └── local/ (AppDatabase v2 + MIGRATION_1_2, ScanDao, ScanEntity)
-│       │   ├── omr/ (MarkerDetector [White-Ring + Quad Geometry], TimingTrackDetector [3.8mm + Median + p85], ScanlineInterpolator, BubbleEvaluator [0.76x], AnswerEncoder)
-│       │   ├── sync/ (OkHttpProvider [302->GET], GasApiService, SyncWorker [รองรับไม่บังคับ OAuth])
-│       │   ├── template/ (TemplateFactory, TemplateModel, TemplateValidator)
+│       │   ├── omr/ (MarkerDetector [Projective Perspective + Relative White-Ring], TimingTrackDetector [Full-Strip + RANSAC], ScanlineInterpolator, BubbleEvaluator [Soft-Darkness + Guard Zone + ID 0.74x], AnswerEncoder)
+│       │   ├── sync/ (OkHttpProvider [302->GET], GasApiService, SyncWorker [APPEND_OR_REPLACE + ไม่บังคับ OAuth])
+│       │   ├── template/ (TemplateFactory [Custom + ID Row-0 Shift], TemplateModel, TemplateValidator)
 │       │   ├── ui/ScannerOverlayView.kt  # กรอบ Overlay แสดงมุมกระดาษ 4 จุดสีเขียวแบบ FILL_CENTER ตรงตำแหน่งจริง
-│       │   └── util/ (AppLogger.kt [File + Logcat + Crash], DebugSnapshotSaver.kt [PNG Debug Overlay])
+│       │   └── util/ (AppLogger.kt [File + Logcat + Crash], DebugSnapshotSaver.kt [PNG Debug Overlay + ASCII Header])
 │       └── res/ (mipmap-*, drawable-nodpi/, layout/, raw/, values/, xml/file_paths.xml)
 │
 ├── android-app/                          # ซอร์สโค้ดต้นแบบ Android ระยะแรก (อ้างอิงโครงสร้างเริ่มต้น)
@@ -70,5 +71,7 @@ Pom Grade/
   แปลง 302 Redirect เป็น GET, รองรับซิงค์กรณีเปิดสิทธิ์ GAS, อัปเดต GAS URL ล่าสุด + Migrate URL เก่าอัตโนมัติ, ตัดวงเล็บ () ใน weights และปรับ RE_EXAM ให้รองรับรหัสข้อสอบภาษาไทย/Unicode (เช่น ว32104)
 - OMR Accuracy, Review UI, Diagnostics & Gallery Import (MarkerDetector, ScannerOverlayView, TimingTrackDetector, BubbleEvaluator, ReviewActivity, PomGradeApp, AppLogger, DebugSnapshotSaver, SettingsActivity, MainActivity, CameraActivity):
   ตรวจขอบกระดาษขาวรอบมุมดำ 3+ ด้านกันจับขอบจอ/คีย์บอร์ด + สัดส่วนเรขาคณิต, ปรับ Overlay FILL_CENTER ตรงจุดจริง, แคบ Timing Window 3.8 mm + Median X + Threshold p85, บีบรัศมีอ่านวงกลม 0.76x, แก้หน้า Review ให้แสดงตัวเลือกตาม Template จริง (A-D) และไม่ตัดรหัส NOID-001, เพิ่ม AppLogger (ไฟล์ + logcat + Crash Handler), Debug Snapshot แบบเปิด/ปิดได้ในหน้าตั้งค่า, และระบบนำเข้าภาพถ่ายจากเครื่อง
+- OMR Tilt, Glare Resilience, Student ID & Sync Stability (TimingTrackDetector, BubbleEvaluator, TemplateFactory, MarkerDetector, CameraActivity, SyncWorker, DebugSnapshotSaver):
+  อัปเกรด TimingTrackDetector เป็น Full-Strip + Pitch-Fitted RANSAC, เปลี่ยน BubbleEvaluator เป็น Soft-Darkness + Glare Guard Zone + Student ID รัศมีด้านใน 0.74x และ 10-Row Column-Relative Contrast, เพิ่ม Row-0 Y-interpolation ใน TemplateFactory, เพิ่ม Projective Perspective Compensation + Bounding-Box Relative Contrast White Ring + Preview False-Quad Guards ใน MarkerDetector, และเปลี่ยน SyncWorker เป็น APPEND_OR_REPLACE + จับ CancellationException ระดับ Debug
 
 จัดทำโดย ครูสุวรรณษา เดชรักษา

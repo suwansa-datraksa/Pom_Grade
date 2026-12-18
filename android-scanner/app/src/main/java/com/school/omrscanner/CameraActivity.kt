@@ -730,13 +730,31 @@ class CameraActivity : AppCompatActivity() {
                         rawValues = emptyList()
                     )
                 } else {
-                    val studentIdCols = activeTemplate.studentIdMatrix.columns.map { col ->
-                        col.map { b -> Point(b.xMm * scaleX, b.yMm * scaleY) }
-                    }
-                    evaluator.evaluateStudentIdGrid(
-                        canonicalGrayMat = warpedMat,
-                        columns = studentIdCols
+                    val (studentIdCols, row0DeltaPx) = TemplateFactory.computeAdjustedStudentIdColumns(
+                        template = activeTemplate,
+                        track0 = timingResult.tracks.firstOrNull(),
+                        scaleX = scaleX,
+                        scaleY = scaleY
                     )
+                    val idRadiusMm = activeTemplate.studentIdMatrix.columns.firstOrNull()?.firstOrNull()?.radiusMm ?: 2.1
+                    val idRadiusPx = (idRadiusMm * scaleX * 0.74).coerceIn(5.5, 10.0)
+                    val idEval = evaluator.evaluateStudentIdGrid(
+                        canonicalGrayMat = warpedMat,
+                        columns = studentIdCols,
+                        radiusPx = idRadiusPx
+                    )
+                    val colDiag = idEval.rawValues.indices.joinToString(" ") { colIdx ->
+                        val sorted = idEval.rawValues[colIdx].sortedDescending()
+                        val pct1 = ((sorted.getOrNull(0) ?: 0.0) * 100).toInt()
+                        val pct2 = ((sorted.getOrNull(1) ?: 0.0) * 100).toInt()
+                        val d = idEval.perColumnDigits.getOrNull(colIdx)?.toString() ?: "?"
+                        "c${colIdx + 1}:$d($pct1%/$pct2%)"
+                    }
+                    AppLogger.d(
+                        "StudentID",
+                        String.format(Locale.US, "Adjusted ID grid row0Delta=%.2f px, r=%.1f px | %s", row0DeltaPx, idRadiusPx, colDiag)
+                    )
+                    idEval
                 }
 
                 if (AppLogger.isDebugSnapshotEnabled(this@CameraActivity)) {

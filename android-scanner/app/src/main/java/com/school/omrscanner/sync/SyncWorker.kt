@@ -22,6 +22,7 @@ import com.school.omrscanner.data.local.AppDatabase
 import com.school.omrscanner.data.local.ScanDao
 import com.school.omrscanner.data.local.ScanEntity
 import com.school.omrscanner.util.AppLogger
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
@@ -66,7 +67,7 @@ class SyncWorker(
 
             WorkManager.getInstance(context).enqueueUniqueWork(
                 WORK_NAME,
-                ExistingWorkPolicy.REPLACE,
+                ExistingWorkPolicy.APPEND_OR_REPLACE,
                 request
             )
         }
@@ -172,6 +173,9 @@ class SyncWorker(
                 }
                 Result.retry()
             }
+        } catch (e: CancellationException) {
+            AppLogger.d("Sync", "Sync work cancelled/rescheduled")
+            throw e
         } catch (e: Exception) {
             AppLogger.e("Sync", "Sync batch exception", e)
             Result.retry()

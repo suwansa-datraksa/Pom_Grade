@@ -43,6 +43,7 @@ Pom Grade/
 ├── PomGrade_v1.0.0_debug.apk         # ไฟล์ติดตั้ง Android APK ล่าสุด (มีไอคอนและฟีเจอร์ครบชุด)
 ├── README.md
 ├── run_all_tests.js                  # ตัวรันชุดทดสอบรวม 4 โมดูล (36/36 Tests)
+├── To Do.txt                         # รายการสิ่งที่อยากทำเพิ่ม / บัครอแก้ไข
 ├── docs/
 │   └── architecture.md               # เอกสารสถาปัตยกรรมระบบ v6 ฉบับสมบูรณ์
 ├── gas-backend/                      # Google Apps Script Cloud Backend
@@ -102,6 +103,7 @@ node run_all_tests.js
   * แก้บัค `Mat channels count (4)` ด้วยการ Warp ภาพ 1 แชนเนล Grayscale, เพิ่มความยืดหยุ่นเมื่อกล้องเอียง, ปรับ `TimingTrackDetector`/`BubbleEvaluator` ความแม่นยำสูง, ป้องกัน App Crash/OOM, แสดงการ์ด Error สีแดงค้าง 6 วินาที, แก้การ Redirect `HTTP 302` (`GET`), ซิงค์โดยไม่บังคับ OAuth, อัปเดต URL GAS พร้อม Migrate URL เก่าอัตโนมัติ และตัดวงเล็บ `()` ในค่า `weights`
   * เพิ่มการตรวจสอบขอบกระดาษขาวรอบมุมดำ (`measurePrintedFiducialContrast`) กันกรอบหลุดไปจับขอบจอ/คีย์บอร์ด, ปรับ `ScannerOverlayView` ให้ตรงตาม `FILL_CENTER`, แก้หน้า `ReviewActivity` ไม่ให้แสดง `E`/`F` เกินในชุด 4 ตัวเลือกและไม่ตัดรหัส `NOID-001`
   * เพิ่มระบบ **Diagnostic Logger** (`AppLogger` + `adb logcat` + Crash Handler), **Debug Snapshot** (เลือกเปิด/ปิดและดู/แชร์ได้ในหน้าตั้งค่า), และระบบ **นำเข้าภาพถ่ายจากเครื่อง** ทั้งหน้าหลักและหน้ากล้อง — ดูรายละเอียดทั้งหมดใน [`android-scanner/README.md`](android-scanner/README.md)
+  * อัปเกรดความแม่นยำ OMR ทนมุมเอียงหนักและแสงสะท้อน: `TimingTrackDetector` (Full-Strip + RANSAC), `BubbleEvaluator` (Soft-Darkness + Glare Guard Zone + ID รัศมี `0.74x` และ 10-Row Column-Relative Contrast), `TemplateFactory` (Row-0 Y-interpolation ตาราง ID), `MarkerDetector` (Projective Perspective Compensation + Relative Contrast White Ring + Preview False-Quad Guards), และ `SyncWorker` (`APPEND_OR_REPLACE`) — ดูรายละเอียดทั้งหมดใน [`android-scanner/README.md`](android-scanner/README.md)
 * **Google Apps Script Backend (`gas-backend`):** ปรับ `RE_EXAM` ให้รองรับตัวอักษร Unicode/ภาษาไทย เช่น `ว32104` ในทุก Endpoint พร้อม Unit Test 13/13 — ดูรายละเอียดใน [`gas-backend/README.md`](gas-backend/README.md)
 
 ---

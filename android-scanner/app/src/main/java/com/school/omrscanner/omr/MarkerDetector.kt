@@ -12,6 +12,7 @@ import org.opencv.core.Size
 import org.opencv.imgproc.Imgproc
 import kotlin.math.abs
 import kotlin.math.atan2
+import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sqrt
@@ -239,7 +240,7 @@ class MarkerDetector {
             val imgW = gray.width()
             val imgH = gray.height()
             val totalFrameArea = imgW.toDouble() * imgH.toDouble()
-            val minArea = totalFrameArea * 0.00012
+            val minArea = totalFrameArea * 0.00005
             val maxArea = totalFrameArea * 0.06
 
             for (cnt in contours) {
@@ -253,7 +254,7 @@ class MarkerDetector {
 
                 val peri = Imgproc.arcLength(cnt2f, true)
                 val approx = MatOfPoint2f()
-                Imgproc.approxPolyDP(cnt2f, approx, 0.045 * peri, true)
+                Imgproc.approxPolyDP(cnt2f, approx, 0.050 * peri, true)
 
                 val vertexCount = approx.total()
                 if (vertexCount in 4L..5L) {
@@ -263,14 +264,23 @@ class MarkerDetector {
                     val minSide = min(rw, rh)
                     val maxSide = max(rw, rh)
 
-                    if (minSide >= 6.0 && maxSide / minSide <= 1.60) {
+                    if (minSide >= 4.5 && maxSide / minSide <= 2.20) {
                         val extent = area / (rw * rh)
-                        if (extent >= 0.68) {
+                        val minExtent = if (vertexCount == 4L) 0.56 else 0.62
+                        if (extent >= minExtent) {
                             val cx = rotRect.center.x
                             val cy = rotRect.center.y
+                            val bbox = Imgproc.boundingRect(cnt)
 
                             // Verify solid dark core surrounded by bright paper ring on >= 3 sides
-                            val contrast = measurePrintedFiducialContrast(gray, cx, cy, minSide)
+                            val contrast = measurePrintedFiducialContrast(
+                                gray,
+                                cx,
+                                cy,
+                                minSide,
+                                bbox.width / 2.0,
+                                bbox.height / 2.0
+                            )
                             if (contrast != null) {
                                 rawCandidates.add(DetectedMarker(Point(cx, cy), area, contrast))
                             }
@@ -318,8 +328,15 @@ class MarkerDetector {
      * Checks that the candidate has a dark solid center surrounded by bright white paper
      * on at least 3 of 4 outer ring bands (rejecting black laptop bezels/keyboards).
      */
-    private fun measurePrintedFiducialContrast(gray: Mat, cx: Double, cy: Double, minSide: Double): Double? {
-        val half = (minSide * 0.22).toInt().coerceAtLeast(2)
+    private fun measurePrintedFiducialContrast(
+        gray: Mat,
+        cx: Double,
+        cy: Double,
+        minSide: Double,
+        halfW: Double,
+        halfH: Double
+    ): Double? {
+        val half = (minSide * 0.22).toInt().coerceAtLeast(1)
         val innerMean = sampleRegionMean(
             gray,
             cx.toInt() - half,
@@ -328,25 +345,33 @@ class MarkerDetector {
             cy.toInt() + half
         ) ?: return null
 
-        if (innerMean >= 130.0) return null
+        if (innerMean >= 165.0) return null
 
-        val span = (minSide * 0.40).toInt().coerceAtLeast(3)
-        val innerOff = (minSide * 0.72).toInt().coerceAtLeast(2)
-        val outerOff = (minSide * 1.18).toInt().coerceAtLeast(innerOff + 2)
+        val spanX = (halfW * 0.80).toInt().coerceAtLeast(2)
+        val innerOffY = (halfH + max(2.0, minSide * 0.22)).toInt()
+        val outerOffY = (halfH + max(5.0, minSide * 0.70)).toInt().coerceAtLeast(innerOffY + 2)
+
+        val spanY = (halfH * 0.80).toInt().coerceAtLeast(2)
+        val innerOffX = (halfW + max(2.0, minSide * 0.22)).toInt()
+        val outerOffX = (halfW + max(5.0, minSide * 0.70)).toInt().coerceAtLeast(innerOffX + 2)
+
         val cxI = cx.toInt()
         val cyI = cy.toInt()
 
         val sideMeans = listOfNotNull(
-            sampleRegionMean(gray, cxI - span, cyI - outerOff, cxI + span, cyI - innerOff), // Top
-            sampleRegionMean(gray, cxI - span, cyI + innerOff, cxI + span, cyI + outerOff), // Bottom
-            sampleRegionMean(gray, cxI - outerOff, cyI - span, cxI - innerOff, cyI + span), // Left
-            sampleRegionMean(gray, cxI + innerOff, cyI - span, cxI + outerOff, cyI + span)  // Right
+            sampleRegionMean(gray, cxI - spanX, cyI - outerOffY, cxI + spanX, cyI - innerOffY), // Top
+            sampleRegionMean(gray, cxI - spanX, cyI + innerOffY, cxI + spanX, cyI + outerOffY), // Bottom
+            sampleRegionMean(gray, cxI - outerOffX, cyI - spanY, cxI - innerOffX, cyI + spanY), // Left
+            sampleRegionMean(gray, cxI + innerOffX, cyI - spanY, cxI + outerOffX, cyI + spanY)  // Right
         )
 
-        val brightContrasts = sideMeans.filter { it >= 125.0 && (it - innerMean) >= 42.0 }
+        val brightContrasts = sideMeans.filter { it >= 115.0 && (it - innerMean) >= 35.0 }
         if (brightContrasts.size < 3) return null
 
-        return brightContrasts.average() - innerMean
+        val avgContrast = brightContrasts.average() - innerMean
+        if (innerMean >= 130.0 && avgContrast < 45.0) return null
+
+        return avgContrast
     }
 
     /**
@@ -361,7 +386,14 @@ class MarkerDetector {
     ): QuadMatch? {
         if (candidates.size < 4) return null
 
-        val pool = candidates.sortedByDescending { it.area }.take(24)
+        val poolSet = LinkedHashSet<DetectedMarker>()
+        poolSet.addAll(candidates.sortedByDescending { it.area * (it.contrast / 100.0).coerceAtLeast(0.2) }.take(16))
+        poolSet.addAll(candidates.sortedByDescending { it.area }.take(10))
+        poolSet.addAll(candidates.sortedBy { it.center.x + it.center.y }.take(2))
+        poolSet.addAll(candidates.sortedByDescending { it.center.x - it.center.y }.take(2))
+        poolSet.addAll(candidates.sortedByDescending { it.center.x + it.center.y }.take(2))
+        poolSet.addAll(candidates.sortedBy { it.center.x - it.center.y }.take(2))
+        val pool = poolSet.take(28)
         val totalFrameArea = width.toDouble() * height.toDouble()
         var bestMatch: QuadMatch? = null
 
@@ -402,15 +434,33 @@ class MarkerDetector {
         }
         if (posCross != 4 && negCross != 4) return null
 
-        // Identify the 14x14 mm Top-Left marker as the largest-area corner among the 4
+        // Compute exact projective depth weights and perspective-normalized areas
+        val c0 = cyclic[0].center
+        val c1 = cyclic[1].center
+        val c2 = cyclic[2].center
+        val c3 = cyclic[3].center
+        val a0 = triArea(c3, c0, c1)
+        val a1 = triArea(c0, c1, c2)
+        val a2 = triArea(c1, c2, c3)
+        val a3 = triArea(c2, c3, c0)
+        val quadArea = a0 + a2
+        if (quadArea < totalFrameArea * 0.045) return null
+
+        val w = doubleArrayOf(a2 / quadArea, a3 / quadArea, a0 / quadArea, a1 / quadArea)
+        if ((w.minOrNull() ?: 0.0) < 0.15) return null
+
+        val normAreas = DoubleArray(4) { idx -> cyclic[idx].area * w[idx] * w[idx] * w[idx] }
+
+        // Identify the 14x14 mm Top-Left marker using perspective-normalized area
         var largestIdx = 0
         for (idx in 1 until 4) {
-            if (cyclic[idx].area > cyclic[largestIdx].area) {
+            if (normAreas[idx] > normAreas[largestIdx]) {
                 largestIdx = idx
             }
         }
 
         val ordered = List(4) { idx -> cyclic[(largestIdx + idx) % 4] }
+        val orderedNorm = DoubleArray(4) { idx -> normAreas[(largestIdx + idx) % 4] }
         val p0 = ordered[0].center // TL
         val p1 = ordered[1].center // TR
         val p2 = ordered[2].center // BR
@@ -423,46 +473,47 @@ class MarkerDetector {
 
         if (min(min(topLen, botLen), min(leftLen, rightLen)) < 40.0) return null
 
+        // Reject severely skewed non-rectangular quads (e.g., accidental inner bubble + off-sheet corner)
+        if (absCornerCos(p3, p0, p1) > 0.58 ||
+            absCornerCos(p0, p1, p2) > 0.58 ||
+            absCornerCos(p1, p2, p3) > 0.58 ||
+            absCornerCos(p2, p3, p0) > 0.58
+        ) {
+            return null
+        }
+
         val horizRatio = topLen / botLen
         val vertRatio = leftLen / rightLen
-        if (horizRatio !in 0.50..2.00 || vertRatio !in 0.50..2.00) return null
+        if (horizRatio !in 0.35..2.85 || vertRatio !in 0.35..2.85) return null
 
         val avgHoriz = (topLen + botLen) / 2.0
         val avgVert = (leftLen + rightLen) / 2.0
         val whRatio = avgHoriz / avgVert
         // Printed fiducial span ratio is ~176.5 / 263.5 = 0.67; allow wide tilt perspective range
-        if (whRatio !in 0.38..1.25) return null
+        if (whRatio !in 0.28..1.60) return null
 
-        // Shoelace quad area
-        val quadArea = 0.5 * abs(
-            (p0.x * p1.y - p1.x * p0.y) +
-            (p1.x * p2.y - p2.x * p1.y) +
-            (p2.x * p3.y - p3.x * p2.y) +
-            (p3.x * p0.y - p0.x * p3.y)
-        )
-        if (quadArea < totalFrameArea * 0.08) return null
+        // Perspective-normalized same-edge area ratios: (14/8)^2 = 3.06 at top, 1.00 at bottom
+        val tlToTr = orderedNorm[0] / orderedNorm[1].coerceAtLeast(1e-6)
+        if (tlToTr !in 1.75..5.20) return null
 
-        // Perspective-invariant same-edge area ratios: (14/8)^2 = 3.06 at top, 1.00 at bottom
-        val tlToTr = ordered[0].area / ordered[1].area.coerceAtLeast(1.0)
-        if (tlToTr !in 1.55..5.80) return null
+        val blToBr = orderedNorm[3] / orderedNorm[2].coerceAtLeast(1e-6)
+        if (blToBr !in 0.55..1.85) return null
 
-        val blToBr = ordered[3].area / ordered[2].area.coerceAtLeast(1.0)
-        if (blToBr !in 0.48..2.10) return null
-
-        val otherAreasSorted = listOf(ordered[1].area, ordered[2].area, ordered[3].area).sorted()
-        val medianOther = otherAreasSorted[1].coerceAtLeast(1.0)
-        val tlRatio = ordered[0].area / medianOther
+        val otherNormSorted = listOf(orderedNorm[1], orderedNorm[2], orderedNorm[3]).sorted()
+        val medianOther = otherNormSorted[1].coerceAtLeast(1e-6)
+        val tlRatio = orderedNorm[0] / medianOther
         if (tlRatio < 1.50) return null
 
-        // Scale-invariant marker-side-to-edge ratios (rejects bubbles & desk/laptop blobs)
-        val tlSideRatio = sqrt(ordered[0].area) / topLen
-        val trSideRatio = sqrt(ordered[1].area) / topLen
-        val brSideRatio = sqrt(ordered[2].area) / botLen
-        val blSideRatio = sqrt(ordered[3].area) / botLen
-        if (tlSideRatio !in 0.045..0.135) return null
-        if (trSideRatio !in 0.025..0.085) return null
-        if (brSideRatio !in 0.025..0.085) return null
-        if (blSideRatio !in 0.025..0.085) return null
+        // Perspective-invariant marker-to-quad area-fraction checks (rejects bubbles & desk/laptop blobs)
+        val wProdDenom = (2.0 * w[0] * w[1] * w[2] * w[3]).coerceAtLeast(1e-9)
+        val tlFracSqrt = sqrt(orderedNorm[0] / (quadArea * wProdDenom))
+        val trFracSqrt = sqrt(orderedNorm[1] / (quadArea * wProdDenom))
+        val brFracSqrt = sqrt(orderedNorm[2] / (quadArea * wProdDenom))
+        val blFracSqrt = sqrt(orderedNorm[3] / (quadArea * wProdDenom))
+        if (tlFracSqrt !in 0.044..0.095) return null
+        if (trFracSqrt !in 0.025..0.058) return null
+        if (brFracSqrt !in 0.025..0.058) return null
+        if (blFracSqrt !in 0.025..0.058) return null
 
         // Verify interior of the quad encloses bright white paper rather than dark background
         val samplePts = listOf(
@@ -477,6 +528,17 @@ class MarkerDetector {
         }
         if (interiorMeans.isEmpty() || interiorMeans.average() < 120.0) return null
 
+        // Edge white-paper continuity check: reject quads whose edges jump off the sheet onto desk/laptop
+        val edgePairs = listOf(p0 to p1, p1 to p2, p2 to p3, p3 to p0)
+        val edgeMeans = edgePairs.mapNotNull { (a, b) ->
+            val midX = (a.x + b.x) * 0.5
+            val midY = (a.y + b.y) * 0.5
+            val ptX = midX + 0.06 * (cx - midX)
+            val ptY = midY + 0.06 * (cy - midY)
+            sampleRegionMean(gray, ptX.toInt() - 4, ptY.toInt() - 4, ptX.toInt() + 4, ptY.toInt() + 4)
+        }
+        if (edgeMeans.count { it >= 105.0 } < 3) return null
+
         // Geometric-fidelity scoring (prefers accurate printed fiducial geometry over oversized background quads)
         val hasDistinctLarge = tlRatio >= AREA_RATIO_THRESHOLD
         val tlScore = (1.0 - abs(tlToTr - 3.06) / 3.06).coerceIn(0.2, 1.0)
@@ -487,6 +549,20 @@ class MarkerDetector {
 
         val score = tlScore * bottomSymScore * aspectScore * sizeFactor * contrastFactor
         return QuadMatch(ordered, score, hasDistinctLarge)
+    }
+
+    private fun absCornerCos(prev: Point, corner: Point, next: Point): Double {
+        val v1x = prev.x - corner.x
+        val v1y = prev.y - corner.y
+        val v2x = next.x - corner.x
+        val v2y = next.y - corner.y
+        val denom = hypot(v1x, v1y) * hypot(v2x, v2y)
+        if (denom <= 1e-6) return 1.0
+        return abs((v1x * v2x + v1y * v2y) / denom)
+    }
+
+    private fun triArea(a: Point, b: Point, c: Point): Double {
+        return 0.5 * abs((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x))
     }
 
     private fun dist(p1: Point, p2: Point): Double {

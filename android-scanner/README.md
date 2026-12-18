@@ -84,6 +84,12 @@ cmd.exe /c "set JAVA_HOME=C:\Program Files\Android\Android Studio\jbr&& gradlew.
 8. **เพิ่มระบบ Diagnostic Logger, Debug Snapshot และนำเข้าภาพถ่ายจากเครื่อง:**
    * `PomGradeApp.kt`, `AppLogger.kt`, `DebugSnapshotSaver.kt`, `AndroidManifest.xml`, `file_paths.xml`: บันทึก Log ลงไฟล์ + `adb logcat` + Crash Handler พร้อมดู/คัดลอก/แชร์/ล้าง Log และดูภาพ Debug Snapshot ได้ใน `SettingsActivity.kt`
    * `MainActivity.kt` & `CameraActivity.kt`: เพิ่มปุ่มนำเข้าภาพถ่ายจากเครื่องผ่าน `OpenDocument` (`decodeUriToUprightBitmap` จัดการ EXIF และลดขนาดอัตโนมัติ)
+9. **เพิ่มความแม่นยำระบบ OMR ในมุมเอียงหนัก แสงสะท้อน รหัส ID และความนิ่งของการซิงก์:**
+   * `TimingTrackDetector.kt`: อัปเกรดเป็น Full-Strip 1D Bar Detection (`detectStripBars`) + 1-to-1 / Pitch-Fitted RANSAC Row Matching (`matchBarsToRows`) รองรับระยะ Offset หัวกระดาษ (`+4.2 mm`) และแถบที่ขาดหายบางส่วน
+   * `BubbleEvaluator.kt` & `CameraActivity.kt`: เปลี่ยนการวัดความเข้มวงกลมเป็น Continuous Soft-Darkness + Relative Mean Contrast, เพิ่ม Row-Relative Margin Rule และ Glare Guard Zone (`0.18–0.24`, `delta >= 0.08` → ติด `?` / `NEEDS_REVIEW`), ปรับรัศมีสุ่มช่องรหัส ID เป็นรัศมีด้านใน `0.74x` (`~7.4 px`) + กฎ 10-Row Column-Relative Contrast พร้อม Log วินิจฉัยรายหลัก
+   * `TemplateFactory.kt`: เพิ่ม `computeAdjustedStudentIdColumns()` ชดเชยตำแหน่งแกน Y ของตารางรหัส ID เชิงเส้นจาก `TL` ถึงแถวแรกของ Timing Track จริง (แก้ปัญหาอ่านรหัสเลื่อน +1 หลักเมื่อกระดาษเอียง/โค้ง)
+   * `MarkerDetector.kt`: เพิ่ม Perspective-Normalized Area Compensation (คำนวณ Projective Depth Weights เพื่อระบุ `TL` และตรวจสัดส่วนมุมเทียบกรอบได้แม่นยำแม้เอียงกล้องหนัก `40°–50°`), ผ่อนเกณฑ์รูปทรง/ขนาดสำหรับภาพเอียงและระยะถอยห่าง พร้อมคัดกรองวงกลมคำตอบ + มุมภายในกรอบ (`absCornerCos <= 0.58`) + ความสว่างขอบกระดาษ 4 ด้าน และปรับ `measurePrintedFiducialContrast` ให้วัดแถบกระดาษขาวตาม `halfW`/`halfH` จริงแบบ Relative Contrast (`innerMean < 165`) ทนแสงสะท้อนไฟเพดาน
+   * `SyncWorker.kt` & `DebugSnapshotSaver.kt`: เปลี่ยนนโยบายคิวซิงก์เป็น `ExistingWorkPolicy.APPEND_OR_REPLACE` + จับ `CancellationException` ที่ระดับ Debug ไม่ให้ตัดการเชื่อมต่อกลางคัน และปรับข้อความหัวภาพ Debug Snapshot เป็น ASCII-safe
 
 ---
 **จัดทำโดย ครูสุวรรณษา เดชรักษา**

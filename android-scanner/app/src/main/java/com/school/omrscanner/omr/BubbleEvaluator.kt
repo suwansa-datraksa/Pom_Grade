@@ -9,14 +9,21 @@ import kotlin.math.roundToInt
 /**
  * Bubble Fill Evaluation Engine according to Architecture v6 Decision Rules.
  *
+ * Uses Continuous Soft-Darkness + Relative Mean Contrast (resistant to 2B pencil
+ * specular glare and uneven overhead lighting) combined with Row-Relative Margin rules:
+ *
  * Question Evaluation Rules (f1 = max fill, f2 = 2nd max fill, delta = f1 - f2):
- *  1. f1 < 0.20                       -> '-' (BLANK / Unanswered)
- *  2. f2 >= 0.35 && delta < 0.25      -> '*' (MULTIPLE marks)
- *  3. f1 >= 0.45 || delta >= 0.25     -> Choice with f1 (VALID mark, overcomes faint pencil erasure)
- *  4. Otherwise                       -> '?' (UNCERTAIN -> NEEDS_REVIEW)
+ *  0. Guard Zone (0.18 <= f1 < 0.24 && delta >= 0.08)       -> '?' (UNCERTAIN glare guard -> NEEDS_REVIEW)
+ *  1. f1 < 0.24 || (f1 < 0.30 && delta < 0.08)                 -> '-' (BLANK / Unanswered)
+ *  2. f2 >= 0.42 && delta < 0.20                              -> '*' (MULTIPLE marks)
+ *  3. Standard (f1 >= 0.48 && delta >= 0.18),
+ *     Erasure override (f1 >= 0.55 && delta >= 0.25), OR
+ *     Row-Relative Margin (f1 >= 0.32 && delta >= 0.16 && f1 / max(f2, 0.05) >= 2.2) -> Choice
+ *  4. Otherwise                                               -> '?' (UNCERTAIN -> NEEDS_REVIEW)
  *
  * Student ID Rules (5 Digits, 0-9 each):
- *  - Each column requires exactly 1 valid mark with f >= 0.45 and delta >= 0.25.
+ *  - Uses inner bubble radius (~7.5 px) plus standard, row-relative, or 10-row column-relative
+ *    contrast (resilient against top-edge focus blur under steep tilt).
  *  - Missing or ambiguous columns return null / flag for manual review.
  *
  * Credit: จัดทำโดย ครูสุวรรณษา เดชรักษา
@@ -24,10 +31,18 @@ import kotlin.math.roundToInt
 class BubbleEvaluator {
 
     companion object {
-        const val THRESHOLD_BLANK = 0.20
-        const val THRESHOLD_MULTIPLE_F2 = 0.35
-        const val THRESHOLD_VALID_F1 = 0.45
-        const val THRESHOLD_DELTA = 0.25
+        const val THRESHOLD_GUARD_MIN_F1 = 0.18
+        const val THRESHOLD_GUARD_DELTA = 0.08
+        const val THRESHOLD_BLANK = 0.24
+        const val THRESHOLD_BLANK_LOW_DELTA_F1 = 0.30
+        const val THRESHOLD_BLANK_LOW_DELTA = 0.08
+        const val THRESHOLD_MULTIPLE_F2 = 0.42
+        const val THRESHOLD_MULTIPLE_DELTA = 0.20
+        const val THRESHOLD_VALID_F1 = 0.48
+        const val THRESHOLD_DELTA = 0.18
+        const val THRESHOLD_ROW_REL_F1 = 0.32
+        const val THRESHOLD_ROW_REL_DELTA = 0.16
+        const val THRESHOLD_ROW_REL_RATIO = 2.2
         const val DEFAULT_BUBBLE_RADIUS_PX = 14.0
     }
 
@@ -102,7 +117,7 @@ class BubbleEvaluator {
         val bgMaxY = (cy + bgR).coerceIn(0, canonicalGrayMat.height() - 1)
         val bgW = bgMaxX - bgMinX + 1
         val bgH = bgMaxY - bgMinY + 1
-        var darknessThreshold = 140
+        var paperWhite = 220.0
 
         if (bgW > 0 && bgH > 0) {
             val bgRaw = canonicalGrayMat.submat(Rect(bgMinX, bgMinY, bgW, bgH))
@@ -121,12 +136,17 @@ class BubbleEvaluator {
             val sortedLumas = IntArray(bgBuf.size) { idx -> bgBuf[idx].toInt() and 0xFF }
             sortedLumas.sort()
             val p85Index = ((sortedLumas.size - 1) * 0.85).roundToInt().coerceIn(0, sortedLumas.size - 1)
-            val paperWhite = sortedLumas[p85Index]
-            darknessThreshold = minOf((paperWhite * 0.68).roundToInt(), paperWhite - 30).coerceIn(70, 175)
+            paperWhite = sortedLumas[p85Index].toDouble().coerceAtLeast(60.0)
         }
+
+        val dropStart = maxOf(20.0, paperWhite * 0.11)
+        val dropFull = maxOf(76.0, paperWhite * 0.38)
+        val rampSpan = (dropFull - dropStart).coerceAtLeast(1.0)
 
         var totalMask = 0
         var darkCount = 0
+        var softSum = 0.0
+        var lumaSum = 0.0
 
         for (y in 0 until roiH) {
             val dy = (minY + y) - cy
@@ -137,15 +157,32 @@ class BubbleEvaluator {
                 val dx = (minX + x) - cx
                 if (dx * dx + dySq <= rSq) {
                     totalMask++
-                    val luma = buffer[rowOffset + x].toInt() and 0xFF
-                    if (luma < darknessThreshold) {
+                    val luma = (buffer[rowOffset + x].toInt() and 0xFF).toDouble()
+                    lumaSum += luma
+
+                    val drop = paperWhite - luma
+                    val soft = when {
+                        drop <= dropStart -> 0.0
+                        drop >= dropFull -> 1.0
+                        else -> (drop - dropStart) / rampSpan
+                    }
+                    softSum += soft
+                    if (soft >= 0.5) {
                         darkCount++
                     }
                 }
             }
         }
 
-        val fillRatio = if (totalMask > 0) darkCount.toDouble() / totalMask else 0.0
+        val fillRatio = if (totalMask > 0) {
+            val softScore = softSum / totalMask
+            val meanLuma = lumaSum / totalMask
+            val relMeanContrast = (((paperWhite - meanLuma) - (paperWhite * 0.08)) / maxOf(paperWhite * 0.34, 25.0))
+                .coerceIn(0.0, 1.0)
+            (0.65 * softScore + 0.35 * relMeanContrast).coerceIn(0.0, 1.0)
+        } else {
+            0.0
+        }
         return BubbleMetric(center, fillRatio, darkCount, totalMask)
     }
 
@@ -179,17 +216,27 @@ class BubbleEvaluator {
         }
 
         val delta = (f1 - f2).coerceAtLeast(0.0)
+        val dominanceRatio = f1 / maxOf(f2, 0.05)
 
-        // Decision Rules:
+        // Decision Rules (Glare Guard Zone + Blank + Multiple + Standard/Erasure/Row-Relative Margin):
         val (ans, isCertain) = when {
+            // Rule 0: Heavy-glare Guard Zone — prominent mark just below blank cutoff flags for review
+            f1 >= THRESHOLD_GUARD_MIN_F1 && f1 < THRESHOLD_BLANK && delta >= THRESHOLD_GUARD_DELTA ->
+                Pair("?", false)
+
             // Rule 1: Blank / Unanswered
-            f1 < THRESHOLD_BLANK -> Pair("-", true)
+            f1 < THRESHOLD_BLANK || (f1 < THRESHOLD_BLANK_LOW_DELTA_F1 && delta < THRESHOLD_BLANK_LOW_DELTA) ->
+                Pair("-", true)
 
             // Rule 2: Multiple marks
-            f2 >= THRESHOLD_MULTIPLE_F2 && delta < THRESHOLD_DELTA -> Pair("*", false)
+            f2 >= THRESHOLD_MULTIPLE_F2 && delta < THRESHOLD_MULTIPLE_DELTA ->
+                Pair("*", false)
 
-            // Rule 3: Valid single mark (or overcoming faint eraser trace)
-            f1 >= THRESHOLD_VALID_F1 || delta >= THRESHOLD_DELTA -> Pair(choiceLabels.getOrElse(maxIdx) { "?" }, true)
+            // Rule 3: Valid single mark (Standard OR Erasure override OR Row-Relative Margin under glare)
+            (f1 >= THRESHOLD_VALID_F1 && delta >= THRESHOLD_DELTA) ||
+                (f1 >= 0.55 && delta >= 0.25) ||
+                (f1 >= THRESHOLD_ROW_REL_F1 && delta >= THRESHOLD_ROW_REL_DELTA && dominanceRatio >= THRESHOLD_ROW_REL_RATIO) ->
+                Pair(choiceLabels.getOrElse(maxIdx) { "?" }, true)
 
             // Rule 4: Uncertain / Flag for review
             else -> Pair("?", false)
@@ -212,7 +259,7 @@ class BubbleEvaluator {
     fun evaluateStudentIdGrid(
         canonicalGrayMat: Mat,
         columns: List<List<Point>>, // 5 columns, 10 bubbles each
-        radiusPx: Double = DEFAULT_BUBBLE_RADIUS_PX * 0.90
+        radiusPx: Double = 7.5
     ): StudentIdEvaluation {
         require(columns.size == 5) { "Student ID matrix must have 5 columns, got ${columns.size}" }
 
@@ -242,9 +289,16 @@ class BubbleEvaluator {
             }
 
             val delta = (f1 - f2).coerceAtLeast(0.0)
+            val dominanceRatio = f1 / maxOf(f2, 0.05)
+            val sortedRatios = ratios.sorted()
+            val bgMedian = sortedRatios.getOrElse(sortedRatios.size / 2) { 0.0 }
+            val bgContrast = (f1 - bgMedian).coerceAtLeast(0.0)
 
-            // Requirement 7: Exactly 1 valid mark per column (f1 >= 0.45 and delta >= 0.25)
-            if (f1 >= THRESHOLD_VALID_F1 && delta >= THRESHOLD_DELTA) {
+            // Requirement 7: Exactly 1 valid mark per column (standard, row-relative, or 10-row column-relative)
+            if ((f1 >= 0.45 && delta >= 0.20) ||
+                (f1 >= THRESHOLD_ROW_REL_F1 && delta >= THRESHOLD_ROW_REL_DELTA && dominanceRatio >= THRESHOLD_ROW_REL_RATIO) ||
+                (f1 >= 0.25 && delta >= 0.12 && bgContrast >= 0.16 && dominanceRatio >= 1.80)
+            ) {
                 detectedDigits.add(bestDigit)
                 columnCertainty.add(true)
             } else {
