@@ -6,10 +6,14 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Color
+import android.graphics.ImageDecoder
 import android.graphics.Matrix
 import android.media.AudioManager
+import android.media.ExifInterface
 import android.media.ToneGenerator
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.VibrationEffect
@@ -21,6 +25,7 @@ import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.camera.core.*
@@ -38,6 +43,8 @@ import com.school.omrscanner.omr.*
 import com.school.omrscanner.sync.SyncWorker
 import com.school.omrscanner.template.*
 import com.school.omrscanner.ui.ScannerOverlayView
+import com.school.omrscanner.util.AppLogger
+import com.school.omrscanner.util.DebugSnapshotSaver
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -82,6 +89,7 @@ class CameraActivity : AppCompatActivity() {
     private lateinit var btnToggleFlash: ImageButton
     private lateinit var btnClose: ImageButton
     private lateinit var btnCapture: MaterialButton
+    private lateinit var btnPickGallery: MaterialButton
 
     private lateinit var cameraExecutor: ExecutorService
     private var camera: Camera? = null
@@ -92,6 +100,8 @@ class CameraActivity : AppCompatActivity() {
     private val lastAnalyzeTimestamp = AtomicLong(0L)
     @Volatile
     private var statusHoldUntilMs = 0L
+    @Volatile
+    private var lastPreviewErrLogMs = 0L
     private var isShowingErrorCard = false
 
     private var sessionScannedCount = 0
@@ -107,11 +117,20 @@ class CameraActivity : AppCompatActivity() {
     private var toneGenerator: ToneGenerator? = null
     private var vibrator: Vibrator? = null
 
+    private val importImageLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            importAndProcessImageUri(uri)
+        }
+    }
+
     companion object {
         private const val CAMERA_PERMISSION_REQ = 1001
         const val EXTRA_EXAM_ID = "EXAM_ID"
         const val EXTRA_SCAN_MODE = "SCAN_MODE"
         const val EXTRA_SCAN_PURPOSE = "SCAN_PURPOSE"
+        const val EXTRA_IMPORT_IMAGE_URI = "IMPORT_IMAGE_URI"
         const val PURPOSE_STUDENT = "STUDENT"
         const val PURPOSE_ANSWER_KEY = "ANSWER_KEY"
     }
@@ -152,6 +171,7 @@ class CameraActivity : AppCompatActivity() {
         btnToggleFlash = findViewById(R.id.btnToggleFlash)
         btnClose = findViewById(R.id.btnClose)
         btnCapture = findViewById(R.id.btnCapture)
+        btnPickGallery = findViewById(R.id.btnPickGallery)
 
         setupHeaderAndModeBadges()
 
@@ -172,6 +192,10 @@ class CameraActivity : AppCompatActivity() {
             captureAndProcess()
         }
 
+        btnPickGallery.setOnClickListener {
+            importImageLauncher.launch(arrayOf("image/*"))
+        }
+
         btnEditLastScan.setOnClickListener {
             if (isShowingErrorCard) {
                 cardLastResult.visibility = View.GONE
@@ -187,14 +211,19 @@ class CameraActivity : AppCompatActivity() {
             }
         }
 
+        val importUriStr = intent.getStringExtra(EXTRA_IMPORT_IMAGE_URI)
         if (allPermissionsGranted()) {
             startCamera()
-        } else {
+        } else if (importUriStr.isNullOrBlank()) {
             ActivityCompat.requestPermissions(
                 this,
                 arrayOf(Manifest.permission.CAMERA),
                 CAMERA_PERMISSION_REQ
             )
+        }
+
+        if (!importUriStr.isNullOrBlank()) {
+            importAndProcessImageUri(Uri.parse(importUriStr))
         }
     }
 
@@ -322,6 +351,8 @@ class CameraActivity : AppCompatActivity() {
             mat.release()
 
             val cornersCopy = detection?.normalizedCorners
+            val detW = detection?.imageWidth ?: 0
+            val detH = detection?.imageHeight ?: 0
             detection?.warpedCanonical?.release()
 
             if (!isProcessing.get()) {
@@ -329,7 +360,7 @@ class CameraActivity : AppCompatActivity() {
                     if (isFinishing || isDestroyed) return@runOnUiThread
                     val holdActive = System.currentTimeMillis() < statusHoldUntilMs
                     if (detection != null) {
-                        scannerOverlay.setDetectedQuad(cornersCopy)
+                        scannerOverlay.setDetectedQuad(cornersCopy, detW, detH)
                         scannerOverlay.setState(ScannerOverlayView.State.FIDUCIALS_FOUND)
                         if (!holdActive) {
                             tvScannerStatus.text = getString(R.string.scanner_fiducials_found)
@@ -343,8 +374,13 @@ class CameraActivity : AppCompatActivity() {
                     }
                 }
             }
-        } catch (_: Throwable) {
-            // Never crash preview thread on transient camera/OpenCV anomalies
+        } catch (t: Throwable) {
+            // Log transient preview anomalies at most once every 5 seconds
+            val errNow = System.currentTimeMillis()
+            if (errNow - lastPreviewErrLogMs > 5000L) {
+                lastPreviewErrLogMs = errNow
+                AppLogger.w("Preview", "previewFiducialCheck anomaly: ${t.message}", t)
+            }
         } finally {
             try {
                 imageProxy.close()
@@ -399,11 +435,12 @@ class CameraActivity : AppCompatActivity() {
                     }
 
                     if (bitmap != null) {
-                        processCapturedBitmap(bitmap)
+                        processCapturedBitmap(bitmap, sourceLabel = "CAMERA")
                     }
                 }
 
                 override fun onError(exception: ImageCaptureException) {
+                    AppLogger.e("Camera", "ImageCapture onError", exception)
                     runOnUiThread {
                         showPersistentErrorCard(
                             "⚠️ ถ่ายภาพไม่สำเร็จ",
@@ -414,6 +451,112 @@ class CameraActivity : AppCompatActivity() {
                 }
             }
         )
+    }
+
+    private fun importAndProcessImageUri(uri: Uri) {
+        if (!isProcessing.compareAndSet(false, true)) {
+            Toast.makeText(this, "กำลังประมวลผลภาพอยู่ กรุณารอสักครู่", Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        if (isShowingErrorCard) {
+            cardLastResult.visibility = View.GONE
+            isShowingErrorCard = false
+        }
+        statusHoldUntilMs = 0L
+        btnCapture.isEnabled = false
+        scannerOverlay.setState(ScannerOverlayView.State.PROCESSING)
+        tvScannerStatus.text = "กำลังอ่านภาพที่นำเข้าและประมวลผล…"
+        AppLogger.i("Import", "Importing photo URI=$uri | exam=$currentExamId | purpose=$scanPurpose | mode=$scanMode")
+
+        lifecycleScope.launch(Dispatchers.IO) {
+            try {
+                val bitmap = decodeUriToUprightBitmap(uri, maxDim = 1600)
+                processCapturedBitmap(bitmap, sourceLabel = "GALLERY")
+            } catch (t: Throwable) {
+                AppLogger.e("Import", "Failed to decode gallery URI=$uri", t)
+                withContext(Dispatchers.Main) {
+                    showPersistentErrorCard(
+                        "⚠️ ไม่สามารถเปิดรูปภาพที่เลือกได้",
+                        t.message ?: "ไฟล์รูปภาพอาจเสียหายหรือไม่มีสิทธิ์เข้าถึง"
+                    )
+                    releaseCaptureLock("เปิดรูปไม่สำเร็จ — กดถ่ายหรือเลือกรูปใหม่")
+                }
+            }
+        }
+    }
+
+    private fun decodeUriToUprightBitmap(uri: Uri, maxDim: Int = 1600): Bitmap {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val source = ImageDecoder.createSource(contentResolver, uri)
+            return ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+                decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                decoder.isMutableRequired = true
+                val srcW = info.size.width
+                val srcH = info.size.height
+                val curMax = max(srcW, srcH)
+                if (curMax > maxDim && curMax > 0) {
+                    val scale = maxDim.toFloat() / curMax.toFloat()
+                    val targetW = (srcW * scale).toInt().coerceAtLeast(1)
+                    val targetH = (srcH * scale).toInt().coerceAtLeast(1)
+                    decoder.setTargetSize(targetW, targetH)
+                }
+            }
+        }
+
+        val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        contentResolver.openInputStream(uri)?.use { stream ->
+            BitmapFactory.decodeStream(stream, null, boundsOpts)
+        } ?: throw IllegalStateException("ไม่สามารถเปิดไฟล์ภาพได้")
+
+        var inSampleSize = 1
+        val srcMax = max(boundsOpts.outWidth, boundsOpts.outHeight)
+        if (srcMax > maxDim) {
+            while ((srcMax / inSampleSize) > maxDim * 2) {
+                inSampleSize *= 2
+            }
+        }
+
+        val decodeOpts = BitmapFactory.Options().apply {
+            this.inSampleSize = inSampleSize
+            inPreferredConfig = Bitmap.Config.ARGB_8888
+        }
+        val decoded = contentResolver.openInputStream(uri)?.use { stream ->
+            BitmapFactory.decodeStream(stream, null, decodeOpts)
+        } ?: throw IllegalStateException("ไม่สามารถถอดรหัสภาพได้")
+
+        val orientation = try {
+            contentResolver.openInputStream(uri)?.use { exifStream ->
+                ExifInterface(exifStream).getAttributeInt(
+                    ExifInterface.TAG_ORIENTATION,
+                    ExifInterface.ORIENTATION_NORMAL
+                )
+            } ?: ExifInterface.ORIENTATION_NORMAL
+        } catch (_: Exception) {
+            ExifInterface.ORIENTATION_NORMAL
+        }
+
+        val rotDeg = when (orientation) {
+            ExifInterface.ORIENTATION_ROTATE_90 -> 90f
+            ExifInterface.ORIENTATION_ROTATE_180 -> 180f
+            ExifInterface.ORIENTATION_ROTATE_270 -> 270f
+            else -> 0f
+        }
+        val curMax = max(decoded.width, decoded.height).toFloat()
+        val scale = if (curMax > maxDim) maxDim / curMax else 1.0f
+        if (rotDeg == 0f && scale >= 0.99f) {
+            return decoded
+        }
+
+        val matrix = Matrix().apply {
+            if (scale < 0.99f) postScale(scale, scale)
+            if (rotDeg != 0f) postRotate(rotDeg)
+        }
+        val upright = Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, matrix, true)
+        if (upright != decoded) {
+            decoded.recycle()
+        }
+        return upright
     }
 
     private fun toUprightBitmap(imageProxy: ImageProxy, maxDim: Int = 1600): Bitmap {
@@ -441,18 +584,23 @@ class CameraActivity : AppCompatActivity() {
         return transformed
     }
 
-    private fun processCapturedBitmap(bitmap: Bitmap) {
+    private fun processCapturedBitmap(bitmap: Bitmap, sourceLabel: String = "CAMERA") {
         lifecycleScope.launch(Dispatchers.Default) {
             try {
+                AppLogger.i(
+                    "OMR",
+                    "Processing $sourceLabel image ${bitmap.width}x${bitmap.height} | exam=$currentExamId | purpose=$scanPurpose | mode=$scanMode | qCount=${activeTemplate.questions.size}"
+                )
                 val mat = Mat()
                 Utils.bitmapToMat(bitmap, mat)
                 bitmap.recycle()
 
                 val markerDetector = MarkerDetector()
-                val detectionResult = markerDetector.processFrame(mat)
+                val detectionResult = markerDetector.processFrame(mat, logTrace = true)
                 mat.release()
 
                 if (detectionResult == null) {
+                    AppLogger.w("OMR", "$sourceLabel aborted: 4-corner markers not found")
                     withContext(Dispatchers.Main) {
                         showPersistentErrorCard(
                             "⚠️ ไม่พบจุดมุมกระดาษครบ 4 มุม",
@@ -463,9 +611,41 @@ class CameraActivity : AppCompatActivity() {
                     return@launch
                 }
 
+                val capCorners = detectionResult.normalizedCorners
+                val capImgW = detectionResult.imageWidth
+                val capImgH = detectionResult.imageHeight
+                withContext(Dispatchers.Main) {
+                    scannerOverlay.setDetectedQuad(capCorners, capImgW, capImgH)
+                }
+
                 val warpedMat = detectionResult.warpedCanonical
                 val timingDetector = TimingTrackDetector()
                 val timingResult = timingDetector.extractTimingTracks(warpedMat, activeTemplate)
+                if (!timingResult.isValid) {
+                    if (AppLogger.isDebugSnapshotEnabled(this@CameraActivity)) {
+                        DebugSnapshotSaver.saveOmrSnapshot(
+                            context = this@CameraActivity,
+                            warpedGrayMat = warpedMat,
+                            template = activeTemplate,
+                            timingResult = timingResult,
+                            questionEvals = emptyList(),
+                            studentIdResult = null,
+                            examId = currentExamId,
+                            sourceLabel = "${sourceLabel}_TIMING_ERR"
+                        )
+                    }
+                    warpedMat.release()
+                    AppLogger.w("OMR", "$sourceLabel timing tracks invalid: ${timingResult.errorMessage}")
+                    withContext(Dispatchers.Main) {
+                        showPersistentErrorCard(
+                            "⚠️ ตรวจแถบข้างกระดาษไม่ชัดเจน",
+                            timingResult.errorMessage ?: "กรุณาถือกล้องให้นิ่งและปรับแสงแล้วถ่ายใหม่"
+                        )
+                        releaseCaptureLock("ตรวจแถบ Timing Track ไม่ผ่าน — กดถ่ายใหม่")
+                    }
+                    return@launch
+                }
+
                 val interpolator = ScanlineInterpolator()
                 val evaluator = BubbleEvaluator()
 
@@ -485,7 +665,7 @@ class CameraActivity : AppCompatActivity() {
                             Point(opt.xMm * scaleX, opt.yMm * scaleY)
                         }
                     }
-                    val qRadiusPx = ((qTemplate.options.firstOrNull()?.radiusMm ?: 2.3) * scaleX * 0.90).coerceIn(7.0, 15.0)
+                    val qRadiusPx = ((qTemplate.options.firstOrNull()?.radiusMm ?: 2.3) * scaleX * 0.76).coerceIn(6.5, 13.0)
                     val qEval = evaluator.evaluateQuestion(
                         canonicalGrayMat = warpedMat,
                         questionNumber = qTemplate.questionNumber,
@@ -496,14 +676,36 @@ class CameraActivity : AppCompatActivity() {
                     questionEvals.add(qEval)
                 }
 
+                questionEvals.chunked(5).forEach { chunk ->
+                    val line = chunk.joinToString(" | ") { qe ->
+                        val pct1 = (qe.f1 * 100).toInt()
+                        val pct2 = (qe.f2 * 100).toInt()
+                        "Q${qe.questionNumber}:${qe.recognizedAnswer}(f1=$pct1%,f2=$pct2%)"
+                    }
+                    AppLogger.d("Bubbles", line)
+                }
+
                 val encoder = AnswerEncoder()
 
                 // Branch A: Answer Key Scanning Mode
                 if (scanPurpose == PURPOSE_ANSWER_KEY) {
+                    if (AppLogger.isDebugSnapshotEnabled(this@CameraActivity)) {
+                        DebugSnapshotSaver.saveOmrSnapshot(
+                            context = this@CameraActivity,
+                            warpedGrayMat = warpedMat,
+                            template = activeTemplate,
+                            timingResult = timingResult,
+                            questionEvals = questionEvals,
+                            studentIdResult = null,
+                            examId = currentExamId,
+                            sourceLabel = "${sourceLabel}_KEY"
+                        )
+                    }
                     warpedMat.release()
                     val dummyIdEval = BubbleEvaluator.StudentIdEvaluation("00000", true, emptyList(), emptyList(), emptyList())
                     val encodedKey = encoder.encode(dummyIdEval, questionEvals, timingResult)
                     val scannedKeyRaw = encodedKey.answersString
+                    AppLogger.i("OMR", "Scanned Answer Key ($sourceLabel): len=${scannedKeyRaw.length} raw=$scannedKeyRaw")
 
                     withContext(Dispatchers.Main) {
                         triggerFeedback()
@@ -537,6 +739,19 @@ class CameraActivity : AppCompatActivity() {
                     )
                 }
 
+                if (AppLogger.isDebugSnapshotEnabled(this@CameraActivity)) {
+                    DebugSnapshotSaver.saveOmrSnapshot(
+                        context = this@CameraActivity,
+                        warpedGrayMat = warpedMat,
+                        template = activeTemplate,
+                        timingResult = timingResult,
+                        questionEvals = questionEvals,
+                        studentIdResult = studentIdResult,
+                        examId = currentExamId,
+                        sourceLabel = sourceLabel
+                    )
+                }
+
                 warpedMat.release()
 
                 val encodedResult = encoder.encode(studentIdResult, questionEvals, timingResult)
@@ -567,6 +782,10 @@ class CameraActivity : AppCompatActivity() {
                 }
 
                 val studentCodeFinal = studentIdResult.studentId ?: "00000"
+                AppLogger.i(
+                    "OMR",
+                    "Graded ($sourceLabel) id=$studentCodeFinal score=${grade.score}/${grade.maxScore} flag=$statusFlag sync=$syncStatus ans=$answersRaw"
+                )
                 val scanEntity = ScanEntity(
                     scanId = scanId,
                     scannedAt = System.currentTimeMillis(),
@@ -606,6 +825,7 @@ class CameraActivity : AppCompatActivity() {
                     releaseCaptureLock(getString(R.string.scanner_success))
                 }
             } catch (e: Throwable) {
+                AppLogger.e("OMR", "Exception during $sourceLabel processing", e)
                 withContext(Dispatchers.Main) {
                     showPersistentErrorCard(
                         "⚠️ เกิดข้อผิดพลาดในการประมวลผล",
@@ -688,20 +908,25 @@ class CameraActivity : AppCompatActivity() {
     }
 
     private fun showAnswerKeyConfirmDialog(scannedKeyRaw: String) {
-        // Trim trailing unassigned blanks if key sheet has fewer answered items than preset, or keep clean A-E
-        val cleaned = scannedKeyRaw.trimEnd('-')
-        val hasIssues = cleaned.contains('?') || cleaned.contains('*') || cleaned.contains('-') || cleaned.isEmpty()
+        val fullKey = scannedKeyRaw
+        val choiceCount = activeTemplate.questions.firstOrNull()?.options?.size?.coerceIn(2, 6) ?: 4
+        val maxChoiceChar = ('A'.code + choiceCount - 1).toChar()
+        val thaiLabels = listOf("ก", "ข", "ค", "ง", "จ", "ฉ")
+        val legend = (0 until choiceCount).joinToString(", ") { idx -> "${('A'.code + idx).toChar()}=${thaiLabels[idx]}" }
+        val totalQ = activeTemplate.questions.size
+        val validCount = fullKey.count { it in 'A'..maxChoiceChar }
+        val hasIssues = fullKey.contains('?') || fullKey.contains('*') || fullKey.contains('-') || fullKey.isEmpty()
 
         val etKeyInput = EditText(this).apply {
-            setText(cleaned)
+            setText(fullKey)
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS
             setPadding(40, 24, 40, 24)
         }
 
         val warningMsg = if (hasIssues) {
-            "⚠️ พบข้อที่ว่าง (-) หรือฝนซ้ำ (?/*) กรุณาตรวจสอบ/พิมพ์แก้ไขให้เหลือเฉพาะตัวอักษร A-D ก่อนบันทึก:"
+            "⚠️ อ่านได้ชัดเจน $validCount / $totalQ ข้อ (พบข้อว่าง '-' หรือไม่ชัดเจน '?/*') กรุณาตรวจสอบ/พิมพ์แก้ไขให้เหลือเฉพาะตัวอักษร A-$maxChoiceChar ก่อนบันทึก ($legend):"
         } else {
-            "✓ ตรวจพบเฉลยครบถ้วน (${cleaned.length} ข้อ) สำหรับชุดข้อสอบ $currentExamId (A=ก, B=ข, C=ค, D=ง):"
+            "✓ ตรวจพบเฉลยครบถ้วน ($validCount / $totalQ ข้อ) สำหรับชุดข้อสอบ $currentExamId ($legend):"
         }
 
         AlertDialog.Builder(this)
@@ -711,8 +936,8 @@ class CameraActivity : AppCompatActivity() {
             .setCancelable(false)
             .setPositiveButton("บันทึกเฉลย (ลงเครื่อง + Sheet)") { _, _ ->
                 val finalKey = etKeyInput.text.toString().trim().uppercase()
-                if (finalKey.isEmpty() || !finalKey.all { it in 'A'..'F' || it.isDigit() }) {
-                    Toast.makeText(this, "เฉลยต้องเป็นตัวอักษร A-F เท่านั้น กรุณาแก้ไขหรือถ่ายใหม่", Toast.LENGTH_LONG).show()
+                if (finalKey.isEmpty() || !finalKey.all { it in 'A'..maxChoiceChar || it.isDigit() }) {
+                    Toast.makeText(this, "เฉลยต้องเป็นตัวอักษร A-$maxChoiceChar เท่านั้น กรุณาแก้ไขหรือถ่ายใหม่", Toast.LENGTH_LONG).show()
                     releaseCaptureLock(getString(R.string.scanner_align_hint))
                     return@setPositiveButton
                 }

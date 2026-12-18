@@ -323,6 +323,17 @@
                     app:iconGravity="textStart" />
 
                 <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnImportPhoto"
+                    style="@style/Widget.Material3.Button.OutlinedButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="48dp"
+                    android:layout_marginTop="8dp"
+                    android:text="นำเข้าภาพถ่ายจากเครื่องเพื่อตรวจข้อสอบ"
+                    app:cornerRadius="10dp"
+                    app:icon="@android:drawable/ic_menu_gallery"
+                    app:iconGravity="textStart" />
+
+                <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnSyncNow"
                     style="@style/Widget.Material3.Button.OutlinedButton"
                     android:layout_width="match_parent"

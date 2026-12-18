@@ -24,22 +24,24 @@ Pom Grade/
 │   ├── README.md                         # คู่มือฟีเจอร์และการ Build APK
 │   ├── test_phase4_sync.js               # Unit Test จำลอง HTTP 302 Redirect & Room Sync (3/3 Passed)
 │   └── app/src/main/
-│       ├── AndroidManifest.xml           # สิทธิ์ Camera/Internet และไอคอน @mipmap/ic_launcher
+│       ├── AndroidManifest.xml           # สิทธิ์ Camera/Internet, PomGradeApp, FileProvider และ @mipmap/ic_launcher
 │       ├── java/com/school/omrscanner/
-│       │   ├── MainActivity.kt           # หน้าหลัก (ดึงเฉลย, สแกนใบเฉลย, เตือนจำนวนข้อไม่ตรง, เลือกโหมด ID / No-ID)
-│       │   ├── CameraActivity.kt         # กล้องกดปุ่มชัตเตอร์, ลดขนาดภาพกัน OOM, การ์ด Error ค้างจอ + สถานะ 6s, คิดคะแนนทันที
-│       │   ├── SettingsActivity.kt       # ตั้งค่า Exam ID, URL ล่าสุด (Auto-migrate URL เก่า), Preset/Custom, JSON Import
-│       │   ├── ReviewActivity.kt         # ตรวจทานแก้ไขคำตอบและคำนวณคะแนนใหม่
+│       │   ├── PomGradeApp.kt            # Application entry point เริ่มต้น AppLogger & Crash Handler
+│       │   ├── MainActivity.kt           # หน้าหลัก (ดึงเฉลย, สแกนใบเฉลย, นำเข้าภาพถ่าย, เตือนจำนวนข้อไม่ตรง, เลือกโหมด ID / No-ID)
+│       │   ├── CameraActivity.kt         # กล้องกดปุ่มชัตเตอร์, นำเข้าภาพถ่าย, ลดขนาดภาพกัน OOM, การ์ด Error ค้างจอ, คิดคะแนนทันที
+│       │   ├── SettingsActivity.kt       # ตั้งค่า Exam ID, URL ล่าสุด (Auto-migrate), Preset/Custom, JSON Import, ดู/แชร์ Log + Debug Snapshot
+│       │   ├── ReviewActivity.kt         # ตรวจทานแก้ไขคำตอบ (ตัวเลือกตาม Template จริง & รองรับรหัส NOID-*)
 │       │   ├── HistoryActivity.kt        # ประวัติการสแกน (รองรับโหมดปกติ และไม่ใช้ ID)
 │       │   ├── auth/GoogleAuthProvider.kt
 │       │   ├── data/
 │       │   │   ├── AnswerKeyManager.kt   # แคชเฉลย, ตัดวงเล็บ () ใน weights, คิดคะแนนทันที, ซิงค์เฉลยกับ Google Sheet
 │       │   │   └── local/ (AppDatabase v2 + MIGRATION_1_2, ScanDao, ScanEntity)
-│       │   ├── omr/ (MarkerDetector [1-ch Gray + minAreaRect + Otsu], TimingTrackDetector, ScanlineInterpolator, BubbleEvaluator, AnswerEncoder)
+│       │   ├── omr/ (MarkerDetector [White-Ring + Quad Geometry], TimingTrackDetector [3.8mm + Median + p85], ScanlineInterpolator, BubbleEvaluator [0.76x], AnswerEncoder)
 │       │   ├── sync/ (OkHttpProvider [302->GET], GasApiService, SyncWorker [รองรับไม่บังคับ OAuth])
 │       │   ├── template/ (TemplateFactory, TemplateModel, TemplateValidator)
-│       │   └── ui/ScannerOverlayView.kt  # กรอบ Overlay แสดงมุมกระดาษ 4 จุดสีเขียวแบบเรียลไทม์
-│       └── res/ (mipmap-*, drawable-nodpi/, layout/, raw/, values/, xml/)
+│       │   ├── ui/ScannerOverlayView.kt  # กรอบ Overlay แสดงมุมกระดาษ 4 จุดสีเขียวแบบ FILL_CENTER ตรงตำแหน่งจริง
+│       │   └── util/ (AppLogger.kt [File + Logcat + Crash], DebugSnapshotSaver.kt [PNG Debug Overlay])
+│       └── res/ (mipmap-*, drawable-nodpi/, layout/, raw/, values/, xml/file_paths.xml)
 │
 ├── android-app/                          # ซอร์สโค้ดต้นแบบ Android ระยะแรก (อ้างอิงโครงสร้างเริ่มต้น)
 │
@@ -66,5 +68,7 @@ Pom Grade/
   แก้ปัญหา Mat channels count (4) ด้วย Warp 1-channel Grayscale, ปรับ MarkerDetector ให้ทนกล้องเอียงและหัวกระดาษเพิ่ม (minAreaRect + Otsu Fallback + Convex Quad + พิกัดศูนย์กลางมาร์กเกอร์จริง), ลดขนาดภาพกัน OOM/Force Close, ค้างสถานะ Error 6 วินาที + การ์ด Error สีแดงพร้อมปุ่มปิด และวาดกรอบมุมเขียวเรียลไทม์
 - Sync & GAS Backend (OkHttpProvider, SyncWorker, SettingsActivity, AnswerKeyManager, gas-backend/Code.js):
   แปลง 302 Redirect เป็น GET, รองรับซิงค์กรณีเปิดสิทธิ์ GAS, อัปเดต GAS URL ล่าสุด + Migrate URL เก่าอัตโนมัติ, ตัดวงเล็บ () ใน weights และปรับ RE_EXAM ให้รองรับรหัสข้อสอบภาษาไทย/Unicode (เช่น ว32104)
+- OMR Accuracy, Review UI, Diagnostics & Gallery Import (MarkerDetector, ScannerOverlayView, TimingTrackDetector, BubbleEvaluator, ReviewActivity, PomGradeApp, AppLogger, DebugSnapshotSaver, SettingsActivity, MainActivity, CameraActivity):
+  ตรวจขอบกระดาษขาวรอบมุมดำ 3+ ด้านกันจับขอบจอ/คีย์บอร์ด + สัดส่วนเรขาคณิต, ปรับ Overlay FILL_CENTER ตรงจุดจริง, แคบ Timing Window 3.8 mm + Median X + Threshold p85, บีบรัศมีอ่านวงกลม 0.76x, แก้หน้า Review ให้แสดงตัวเลือกตาม Template จริง (A-D) และไม่ตัดรหัส NOID-001, เพิ่ม AppLogger (ไฟล์ + logcat + Crash Handler), Debug Snapshot แบบเปิด/ปิดได้ในหน้าตั้งค่า, และระบบนำเข้าภาพถ่ายจากเครื่อง
 
 จัดทำโดย ครูสุวรรณษา เดชรักษา

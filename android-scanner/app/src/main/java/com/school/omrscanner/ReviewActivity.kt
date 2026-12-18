@@ -1,6 +1,8 @@
 package com.school.omrscanner
 
 import android.os.Bundle
+import android.text.InputFilter
+import android.text.InputType
 import android.view.Gravity
 import android.widget.*
 import androidx.appcompat.app.AppCompatActivity
@@ -12,6 +14,7 @@ import com.school.omrscanner.data.AnswerKeyManager
 import com.school.omrscanner.data.local.AppDatabase
 import com.school.omrscanner.data.local.ScanEntity
 import com.school.omrscanner.sync.SyncWorker
+import com.school.omrscanner.template.TemplateFactory
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -25,6 +28,7 @@ import kotlinx.coroutines.withContext
 class ReviewActivity : AppCompatActivity() {
 
     private lateinit var toolbar: MaterialToolbar
+    private lateinit var tvStudentIdLabel: TextView
     private lateinit var etStudentId: TextInputEditText
     private lateinit var tvScanMeta: TextView
     private lateinit var llQuestionsContainer: LinearLayout
@@ -41,6 +45,7 @@ class ReviewActivity : AppCompatActivity() {
         scanId = intent.getStringExtra("SCAN_ID") ?: ""
 
         toolbar = findViewById(R.id.toolbar)
+        tvStudentIdLabel = findViewById(R.id.tvStudentIdLabel)
         etStudentId = findViewById(R.id.etStudentId)
         tvScanMeta = findViewById(R.id.tvScanMeta)
         llQuestionsContainer = findViewById(R.id.llQuestionsContainer)
@@ -74,17 +79,36 @@ class ReviewActivity : AppCompatActivity() {
                 }
 
                 currentEntity = entity
+                val isNoIdMode = (entity.scanMode == ScanEntity.MODE_NO_ID)
+                if (isNoIdMode) {
+                    tvStudentIdLabel.text = "เลขแผ่นกำกับ (โหมดไม่ใช้ ID)"
+                    etStudentId.inputType = InputType.TYPE_CLASS_TEXT
+                    etStudentId.filters = arrayOf(InputFilter.LengthFilter(20))
+                } else {
+                    tvStudentIdLabel.text = "รหัสประจำตัวนักเรียน (5 หลัก)"
+                    etStudentId.inputType = InputType.TYPE_CLASS_NUMBER
+                    etStudentId.filters = arrayOf(InputFilter.LengthFilter(5))
+                }
                 etStudentId.setText(entity.studentCode)
-                tvScanMeta.text = "รหัสข้อสอบ: ${entity.examId} | เวลาสแกน: ${entity.scannedAt}"
 
-                populateQuestionList(entity.answers)
+                val template = TemplateFactory.getActiveTemplate(this@ReviewActivity, entity.examId)
+                val choiceCount = template.questions.firstOrNull()?.options?.size?.coerceIn(2, 6) ?: 4
+                val thaiLabels = listOf("ก", "ข", "ค", "ง", "จ", "ฉ")
+                val legend = (0 until choiceCount).joinToString(", ") { idx -> "${('A'.code + idx).toChar()}=${thaiLabels[idx]}" }
+                tvScanMeta.text = "รหัสข้อสอบ: ${entity.examId} ($choiceCount ตัวเลือก: $legend) | เวลาสแกน: ${entity.scannedAt}"
+
+                populateQuestionList(entity.answers, entity.examId)
             }
         }
     }
 
-    private fun populateQuestionList(answersRaw: String) {
+    private fun populateQuestionList(answersRaw: String, examId: String) {
         llQuestionsContainer.removeAllViews()
         questionAnswers.clear()
+
+        val template = TemplateFactory.getActiveTemplate(this, examId)
+        val choiceCount = template.questions.firstOrNull()?.options?.size?.coerceIn(2, 6) ?: 4
+        val choices = listOf('A', 'B', 'C', 'D', 'E', 'F').take(choiceCount) + '-'
 
         answersRaw.forEachIndexed { index, char ->
             val qNum = index + 1
@@ -108,7 +132,6 @@ class ReviewActivity : AppCompatActivity() {
                 orientation = RadioGroup.HORIZONTAL
             }
 
-            val choices = listOf('A', 'B', 'C', 'D', 'E', 'F', '-')
             choices.forEach { choiceChar ->
                 val rb = RadioButton(this).apply {
                     text = choiceChar.toString()

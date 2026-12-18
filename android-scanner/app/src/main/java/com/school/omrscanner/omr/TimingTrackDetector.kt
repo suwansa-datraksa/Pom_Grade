@@ -1,6 +1,7 @@
 package com.school.omrscanner.omr
 
 import com.school.omrscanner.template.TemplateModel
+import com.school.omrscanner.util.AppLogger
 import org.opencv.core.Mat
 import org.opencv.core.Point
 import org.opencv.core.Rect
@@ -69,8 +70,8 @@ class TimingTrackDetector {
         val detectedRight = arrayOfNulls<Point>(numRows)
 
         // 1. Process each row's Left and Right timing bars in local search windows
-        val windowRadiusX = (scaleX * 6.0).toInt() // +/- 6 mm horizontal window
-        val windowRadiusY = (scaleY * 2.8).toInt() // +/- 2.8 mm vertical window
+        val windowRadiusX = (scaleX * 3.8).toInt() // +/- 3.8 mm (avoids question numbers at 26 mm)
+        val windowRadiusY = (scaleY * 2.5).toInt() // +/- 2.5 mm vertical window
 
         for (r in 0 until numRows) {
             val leftBarTemplate = template.timingTracks.leftBars[r]
@@ -87,6 +88,28 @@ class TimingTrackDetector {
         }
 
         gray.release()
+
+        // Filter out horizontal outliers using median X per side before interpolation
+        val validLeftX = detectedLeft.filterNotNull().map { it.x }.sorted()
+        if (validLeftX.size >= 4) {
+            val medianLeftX = validLeftX[validLeftX.size / 2]
+            for (r in 0 until numRows) {
+                val pt = detectedLeft[r]
+                if (pt != null && abs(pt.x - medianLeftX) > 2.5 * scaleX) {
+                    detectedLeft[r] = null
+                }
+            }
+        }
+        val validRightX = detectedRight.filterNotNull().map { it.x }.sorted()
+        if (validRightX.size >= 4) {
+            val medianRightX = validRightX[validRightX.size / 2]
+            for (r in 0 until numRows) {
+                val pt = detectedRight[r]
+                if (pt != null && abs(pt.x - medianRightX) > 2.5 * scaleX) {
+                    detectedRight[r] = null
+                }
+            }
+        }
 
         // 2. Count missing bars and apply linear spline interpolation for missing rows
         var missingRowsCount = 0
@@ -110,16 +133,20 @@ class TimingTrackDetector {
         }
 
         // 3. Validation Rules:
-        // Rule A: Abort if missing rows > 10%
-        val maxAllowedMissing = (numRows * 0.10).toInt().coerceAtLeast(1)
+        // Rule A: Abort if missing rows > 25%
+        val maxAllowedMissing = (numRows * 0.25).toInt().coerceAtLeast(2)
         if (missingRowsCount > maxAllowedMissing) {
+            AppLogger.w(
+                "TimingTrack",
+                "REJECTED: missing=$missingRowsCount/$numRows (>25%), L_valid=${validLeftX.size}, R_valid=${validRightX.size}"
+            )
             return TrackExtractionResult(
                 tracks = resolvedTracks,
                 missingCount = missingRowsCount,
                 deltaYStdDev = 0.0,
                 isCurvedCylindrical = false,
                 isValid = false,
-                errorMessage = "ตรวจไม่พบแถบ Timing Track เกิน 10% ($missingRowsCount/$numRows แถว) กรุณาถ่ายภาพใหม่"
+                errorMessage = "ตรวจไม่พบแถบ Timing Track เกิน 25% ($missingRowsCount/$numRows แถว) กรุณาถ่ายภาพใหม่"
             )
         }
 
@@ -137,6 +164,15 @@ class TimingTrackDetector {
 
         // Threshold for excessive non-linear warping
         val isCurved = stdDev > (avgDeltaY * 0.22)
+
+        AppLogger.i(
+            "TimingTrack",
+            String.format(
+                java.util.Locale.US,
+                "Extracted %d rows: missing=%d, avgDy=%.2f, stdDev=%.2f, curved=%s",
+                numRows, missingRowsCount, avgDeltaY, stdDev, isCurved
+            )
+        )
 
         return TrackExtractionResult(
             tracks = resolvedTracks,
@@ -172,26 +208,33 @@ class TimingTrackDetector {
         subMat.get(0, 0, buffer)
         subMat.release()
 
+        val sortedLumas = IntArray(buffer.size) { idx -> buffer[idx].toInt() and 0xFF }
+        sortedLumas.sort()
+        val p85Idx = ((sortedLumas.size - 1) * 0.85).toInt().coerceIn(0, sortedLumas.size - 1)
+        val paperWhite = sortedLumas[p85Idx]
+        val darkThreshold = minOf((paperWhite * 0.68).toInt(), paperWhite - 28).coerceIn(55, 175)
+
         var weightedX = 0.0
         var weightedY = 0.0
         var totalWeight = 0.0
+        var darkCount = 0
 
         for (y in 0 until roiHeight) {
             val rowOffset = y * roiWidth
             for (x in 0 until roiWidth) {
                 val luma = buffer[rowOffset + x].toInt() and 0xFF
-                // Dark pixels have low luma; invert to give high weight
-                val darkness = 255 - luma
-                if (darkness > 128) {
-                    weightedX += (minX + x) * darkness
-                    weightedY += (minY + y) * darkness
-                    totalWeight += darkness
+                if (luma < darkThreshold) {
+                    val weight = (paperWhite - luma).toDouble().coerceAtLeast(1.0)
+                    weightedX += (minX + x) * weight
+                    weightedY += (minY + y) * weight
+                    totalWeight += weight
+                    darkCount++
                 }
             }
         }
 
         // Must have sufficient dark pixels to qualify as timing block
-        if (totalWeight < 1000.0) {
+        if (darkCount < 18 || totalWeight < 600.0) {
             return null
         }
 

@@ -18,6 +18,7 @@
      2. **สแกนแบบไม่ฝนรหัส ID:** ไม่บังคับฝนรหัส 5 หลัก ตั้งเลขแผ่นกำกับอัตโนมัติ (`NOID-001`, ...) และ **แยกเก็บเข้าแท็บ `NoID_Scans`**
    * **รองรับกระดาษคำตอบทุกรูปแบบ:** Preset มาตรฐาน (`20 / 40 / 40 (5 ตัวเลือก) / 60 / 80 / 100 ข้อ`), **กำหนดเองแบบอิสระ (Custom Layout: 1–120 ข้อ, 2–6 ตัวเลือก, 1–4 คอลัมน์)**, และ **นำเข้าไฟล์พิกัด JSON (`template_coords_*.json`)**
    * บันทึกแคชออฟไลน์ใน Room Database v2 และซิงค์เบื้องหลังด้วย WorkManager + OkHttp OAuth 2.0 Bearer Token (จัดการ HTTP 302 Redirect)
+   * **นำเข้าภาพถ่ายจากเครื่อง & วินิจฉัยระบบ:** นำเข้ารูปภาพจากแกลเลอรีเพื่อตรวจข้อสอบ/สแกนใบเฉลยได้โดยตรง, บันทึก Log ลงไฟล์ + `adb logcat` + Crash Handler (`AppLogger`), และเปิด/ปิด **Debug Snapshot** ดูหรือแชร์จากหน้าตั้งค่าได้
    * ไฟล์ติดตั้งพร้อมใช้งาน: `PomGrade_v1.0.0_debug.apk` (มาพร้อมไอคอน Pom Grade)
 
 2. **`web-console/` (เว็บคอนโซล & เครื่องมือสร้างกระดาษคำตอบ — Static Web / GitHub Pages):**
@@ -55,14 +56,15 @@ Pom Grade/
 │   └── app/src/main/
 │       ├── AndroidManifest.xml
 │       ├── java/com/school/omrscanner/
-│       │   ├── MainActivity.kt, CameraActivity.kt, ReviewActivity.kt, HistoryActivity.kt, SettingsActivity.kt
+│       │   ├── MainActivity.kt, CameraActivity.kt, ReviewActivity.kt, HistoryActivity.kt, SettingsActivity.kt, PomGradeApp.kt
 │       │   ├── auth/GoogleAuthProvider.kt
 │       │   ├── data/ (AnswerKeyManager.kt + local/{AppDatabase, ScanDao, ScanEntity}.kt)
 │       │   ├── omr/ (MarkerDetector, TimingTrackDetector, ScanlineInterpolator, BubbleEvaluator, AnswerEncoder)
 │       │   ├── sync/ (SyncWorker, GasApiService, OkHttpProvider)
 │       │   ├── template/ (TemplateFactory, TemplateModel, TemplateValidator)
-│       │   └── ui/ScannerOverlayView.kt
-│       └── res/ (mipmap-*, drawable-nodpi/, layout/, raw/, values/, xml/)
+│       │   ├── ui/ScannerOverlayView.kt
+│       │   └── util/ (AppLogger, DebugSnapshotSaver)
+│       └── res/ (mipmap-*, drawable-nodpi/, layout/, raw/, values/, xml/file_paths.xml)
 ├── android-app/                      # ซอร์สโค้ดต้นแบบ OMR ระยะแรก (ดูโมดูลใช้งานจริงได้ที่ android-scanner/)
 ├── web-console/                      # Static Web Console & OMR PDF Generator (GitHub Pages)
 │   ├── index.html                    # แดชบอร์ดวิเคราะห์ผลสอบ (GIS Pop-up + KR-20 + Heatmap)
@@ -96,7 +98,10 @@ node run_all_tests.js
 ---
 
 ## อัปเดตและการแก้ไขบัคล่าสุด (Recent Bug Fixes)
-* **Android OMR Scanner (`android-scanner`):** แก้บัค `Mat channels count (4)` ด้วยการ Warp ภาพ 1 แชนเนล Grayscale, เพิ่มความยืดหยุ่นเมื่อกล้องเอียงและรองรับหัวกระดาษโรงเรียนเพิ่มด้วย `minAreaRect` + Otsu Fallback + Convex Quad Scoring + พิกัดศูนย์กลางมาร์กเกอร์จริง, ป้องกัน App Crash/OOM, แสดงการ์ด Error สีแดงค้างหน้าจอพร้อมค้างสถานะ 6 วินาที, แก้การ Redirect `HTTP 302` (`GET`) และซิงค์โดยไม่บังคับ OAuth, อัปเดต URL GAS พร้อม Migrate URL เก่าอัตโนมัติ และรองรับการตัดวงเล็บ `()` ในค่า `weights` — ดูรายละเอียดใน [`android-scanner/README.md`](android-scanner/README.md)
+* **Android OMR Scanner (`android-scanner`):**
+  * แก้บัค `Mat channels count (4)` ด้วยการ Warp ภาพ 1 แชนเนล Grayscale, เพิ่มความยืดหยุ่นเมื่อกล้องเอียง, ปรับ `TimingTrackDetector`/`BubbleEvaluator` ความแม่นยำสูง, ป้องกัน App Crash/OOM, แสดงการ์ด Error สีแดงค้าง 6 วินาที, แก้การ Redirect `HTTP 302` (`GET`), ซิงค์โดยไม่บังคับ OAuth, อัปเดต URL GAS พร้อม Migrate URL เก่าอัตโนมัติ และตัดวงเล็บ `()` ในค่า `weights`
+  * เพิ่มการตรวจสอบขอบกระดาษขาวรอบมุมดำ (`measurePrintedFiducialContrast`) กันกรอบหลุดไปจับขอบจอ/คีย์บอร์ด, ปรับ `ScannerOverlayView` ให้ตรงตาม `FILL_CENTER`, แก้หน้า `ReviewActivity` ไม่ให้แสดง `E`/`F` เกินในชุด 4 ตัวเลือกและไม่ตัดรหัส `NOID-001`
+  * เพิ่มระบบ **Diagnostic Logger** (`AppLogger` + `adb logcat` + Crash Handler), **Debug Snapshot** (เลือกเปิด/ปิดและดู/แชร์ได้ในหน้าตั้งค่า), และระบบ **นำเข้าภาพถ่ายจากเครื่อง** ทั้งหน้าหลักและหน้ากล้อง — ดูรายละเอียดทั้งหมดใน [`android-scanner/README.md`](android-scanner/README.md)
 * **Google Apps Script Backend (`gas-backend`):** ปรับ `RE_EXAM` ให้รองรับตัวอักษร Unicode/ภาษาไทย เช่น `ว32104` ในทุก Endpoint พร้อม Unit Test 13/13 — ดูรายละเอียดใน [`gas-backend/README.md`](gas-backend/README.md)
 
 ---

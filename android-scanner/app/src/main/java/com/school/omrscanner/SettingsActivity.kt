@@ -1,17 +1,26 @@
 package com.school.omrscanner
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
+import android.graphics.BitmapFactory
+import android.graphics.Typeface
 import android.net.Uri
 import android.os.Bundle
 import android.provider.OpenableColumns
 import android.view.View
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.RadioButton
 import android.widget.RadioGroup
+import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.FileProvider
 import androidx.lifecycle.lifecycleScope
 import com.google.android.material.appbar.MaterialToolbar
 import com.google.android.material.button.MaterialButton
@@ -20,7 +29,10 @@ import com.google.android.material.textfield.TextInputEditText
 import com.school.omrscanner.auth.GoogleAuthProvider
 import com.school.omrscanner.data.AnswerKeyManager
 import com.school.omrscanner.template.TemplateFactory
+import com.school.omrscanner.util.AppLogger
+import com.school.omrscanner.util.DebugSnapshotSaver
 import kotlinx.coroutines.launch
+import java.io.File
 
 /**
  * SettingsActivity: Allows configuring Exam ID, Google Apps Script backend URL,
@@ -56,6 +68,12 @@ class SettingsActivity : AppCompatActivity() {
     private lateinit var etAnswerKey: TextInputEditText
     private lateinit var switchSound: SwitchMaterial
     private lateinit var switchVibrate: SwitchMaterial
+    private lateinit var switchDebugSnapshot: SwitchMaterial
+    private lateinit var tvLogStatus: TextView
+    private lateinit var btnViewLogs: MaterialButton
+    private lateinit var btnShareLogs: MaterialButton
+    private lateinit var btnViewSnapshot: MaterialButton
+    private lateinit var btnClearLogs: MaterialButton
     private lateinit var btnSaveSettings: MaterialButton
 
     private lateinit var authProvider: GoogleAuthProvider
@@ -99,6 +117,12 @@ class SettingsActivity : AppCompatActivity() {
         etAnswerKey = findViewById(R.id.etAnswerKey)
         switchSound = findViewById(R.id.switchSound)
         switchVibrate = findViewById(R.id.switchVibrate)
+        switchDebugSnapshot = findViewById(R.id.switchDebugSnapshot)
+        tvLogStatus = findViewById(R.id.tvLogStatus)
+        btnViewLogs = findViewById(R.id.btnViewLogs)
+        btnShareLogs = findViewById(R.id.btnShareLogs)
+        btnViewSnapshot = findViewById(R.id.btnViewSnapshot)
+        btnClearLogs = findViewById(R.id.btnClearLogs)
         btnSaveSettings = findViewById(R.id.btnSaveSettings)
 
         toolbar.setNavigationOnClickListener { finish() }
@@ -113,6 +137,28 @@ class SettingsActivity : AppCompatActivity() {
         }
 
         loadSettings()
+
+        switchDebugSnapshot.setOnCheckedChangeListener { _, isChecked ->
+            AppLogger.setDebugSnapshotEnabled(this, isChecked)
+        }
+
+        btnViewLogs.setOnClickListener {
+            showRecentLogsDialog()
+        }
+
+        btnShareLogs.setOnClickListener {
+            shareLogsAndSnapshot()
+        }
+
+        btnViewSnapshot.setOnClickListener {
+            showLatestSnapshotDialog()
+        }
+
+        btnClearLogs.setOnClickListener {
+            AppLogger.clearLogsAndSnapshots(this)
+            updateDiagnosticsStatus()
+            Toast.makeText(this, "ล้าง Log และภาพ Debug เรียบร้อยแล้ว", Toast.LENGTH_SHORT).show()
+        }
 
         btnAuthGoogle.setOnClickListener {
             if (!authProvider.isSignedIn()) {
@@ -130,6 +176,7 @@ class SettingsActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         updateAuthDisplay()
+        updateDiagnosticsStatus()
     }
 
     private fun updateAuthDisplay() {
@@ -195,7 +242,120 @@ class SettingsActivity : AppCompatActivity() {
 
         switchSound.isChecked = prefs.getBoolean("feedback_sound", true)
         switchVibrate.isChecked = prefs.getBoolean("feedback_vibrate", true)
+        switchDebugSnapshot.isChecked = AppLogger.isDebugSnapshotEnabled(this)
         updateAuthDisplay()
+        updateDiagnosticsStatus()
+    }
+
+    private fun updateDiagnosticsStatus() {
+        val logKb = AppLogger.getLogSizeKb(this)
+        val snapCount = DebugSnapshotSaver.getSnapshotCount(this)
+        tvLogStatus.text = "ขนาดไฟล์ Log: $logKb KB | ภาพ Debug: $snapCount ภาพ"
+    }
+
+    private fun showRecentLogsDialog() {
+        val logsText = AppLogger.readRecentLogs(this)
+        val scroll = ScrollView(this).apply {
+            setPadding(36, 24, 36, 24)
+        }
+        val tv = TextView(this).apply {
+            text = logsText
+            typeface = Typeface.MONOSPACE
+            textSize = 11f
+            setTextIsSelectable(true)
+        }
+        scroll.addView(tv)
+
+        AlertDialog.Builder(this)
+            .setTitle("บันทึก Log ล่าสุด (Pom Grade)")
+            .setView(scroll)
+            .setPositiveButton("ปิด", null)
+            .setNeutralButton("คัดลอก") { _, _ ->
+                val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                clipboard?.setPrimaryClip(ClipData.newPlainText("Pom Grade Logs", logsText))
+                Toast.makeText(this, "คัดลอก Log ไปยังคลิปบอร์ดแล้ว", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("แชร์ไฟล์") { _, _ ->
+                shareLogsAndSnapshot()
+            }
+            .show()
+    }
+
+    private fun showLatestSnapshotDialog() {
+        val latest = DebugSnapshotSaver.getLatestSnapshotFile(this)
+        if (latest == null) {
+            Toast.makeText(this, "ยังไม่มีภาพ Debug Snapshot (เปิดสวิตช์ด้านบนแล้วลองสแกนก่อน)", Toast.LENGTH_LONG).show()
+            return
+        }
+
+        val bmp = BitmapFactory.decodeFile(latest.absolutePath)
+        if (bmp == null) {
+            Toast.makeText(this, "ไม่สามารถเปิดไฟล์ภาพ Debug ได้", Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        val scroll = ScrollView(this).apply {
+            setPadding(24, 16, 24, 16)
+        }
+        val iv = ImageView(this).apply {
+            setImageBitmap(bmp)
+            adjustViewBounds = true
+        }
+        scroll.addView(iv)
+
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("ภาพ Debug ล่าสุด (${latest.length() / 1024} KB)")
+            .setView(scroll)
+            .setPositiveButton("ปิด", null)
+            .setNegativeButton("แชร์ภาพนี้") { _, _ ->
+                shareSingleFile(latest, "image/png", "แชร์ภาพ Debug Snapshot")
+            }
+            .create()
+        dialog.setOnDismissListener {
+            bmp.recycle()
+        }
+        dialog.show()
+    }
+
+    private fun shareLogsAndSnapshot() {
+        val logFile = AppLogger.getLogFile(this).takeIf { it.exists() && it.length() > 0L }
+        val snapFile = DebugSnapshotSaver.getLatestSnapshotFile(this)
+        val filesToShare = listOfNotNull(logFile, snapFile)
+
+        if (filesToShare.isEmpty()) {
+            Toast.makeText(this, "ยังไม่มีไฟล์ Log หรือภาพ Debug", Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        if (filesToShare.size == 1) {
+            val f = filesToShare.first()
+            val mime = if (f.name.endsWith(".png")) "image/png" else "text/plain"
+            shareSingleFile(f, mime, "ส่งออกบันทึก Pom Grade")
+            return
+        }
+
+        val uris = ArrayList<Uri>()
+        filesToShare.forEach { file ->
+            uris.add(FileProvider.getUriForFile(this, "${packageName}.fileprovider", file))
+        }
+        val intent = Intent(Intent.ACTION_SEND_MULTIPLE).apply {
+            type = "*/*"
+            putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+            putExtra(Intent.EXTRA_SUBJECT, "Pom Grade Diagnostic Logs & Debug Snapshot")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        startActivity(Intent.createChooser(intent, "แชร์ Log และภาพ Debug"))
+    }
+
+    private fun shareSingleFile(file: File, mimeType: String, chooserTitle: String) {
+        val uri = FileProvider.getUriForFile(this, "${packageName}.fileprovider", file)
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = mimeType
+            putExtra(Intent.EXTRA_STREAM, uri)
+            putExtra(Intent.EXTRA_SUBJECT, "Pom Grade: ${file.name}")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        startActivity(Intent.createChooser(intent, chooserTitle))
     }
 
     private fun handleImportedJsonUri(uri: Uri) {
@@ -306,6 +466,8 @@ class SettingsActivity : AppCompatActivity() {
             .putBoolean("feedback_sound", switchSound.isChecked)
             .putBoolean("feedback_vibrate", switchVibrate.isChecked)
             .apply()
+
+        AppLogger.setDebugSnapshotEnabled(this, switchDebugSnapshot.isChecked)
 
         if (answerKey.isNotEmpty() && answerKey.all { it in 'A'..'F' || it.isDigit() }) {
             AnswerKeyManager.saveAnswerKeyLocally(this, examId, answerKey)

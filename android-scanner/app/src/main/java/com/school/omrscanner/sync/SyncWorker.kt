@@ -21,6 +21,7 @@ import com.school.omrscanner.auth.GoogleAuthProvider
 import com.school.omrscanner.data.local.AppDatabase
 import com.school.omrscanner.data.local.ScanDao
 import com.school.omrscanner.data.local.ScanEntity
+import com.school.omrscanner.util.AppLogger
 import kotlinx.coroutines.delay
 import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
@@ -119,12 +120,14 @@ class SyncWorker(
         }
 
         return try {
+            AppLogger.i("Sync", "Starting batch sync: count=${batchItems.size}")
             val response = apiService.postScanRecords(backendUrl, GasRecordsBatchPayload(batchItems))
 
             if (response.isSuccessful && response.body() != null) {
                 val body = response.body()!!
 
                 if (body.status == "BUSY") {
+                    AppLogger.w("Sync", "Server returned BUSY, scheduling retry")
                     return Result.retry() // Server lock was busy, retry with exponential backoff
                 }
 
@@ -156,17 +159,21 @@ class SyncWorker(
                         dao.markScansAsRejected(rejectedIds)
                     }
 
+                    AppLogger.i("Sync", "Sync complete: accepted=${acceptedIds.size}, rejected=${rejectedIds.size}")
                     Result.success()
                 } else {
+                    AppLogger.w("Sync", "Sync non-SUCCESS body status=${body.status}")
                     Result.retry()
                 }
             } else {
+                AppLogger.w("Sync", "Sync HTTP ${response.code()}")
                 if (response.code() == 401 || response.code() == 403) {
                     showAuthNotification()
                 }
                 Result.retry()
             }
         } catch (e: Exception) {
+            AppLogger.e("Sync", "Sync batch exception", e)
             Result.retry()
         }
     }

@@ -1,6 +1,7 @@
 package com.school.omrscanner.sync
 
 import com.school.omrscanner.auth.GoogleAuthProvider
+import com.school.omrscanner.util.AppLogger
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import okhttp3.Response
@@ -65,10 +66,12 @@ object OkHttpProvider {
                 // Google Apps Script executes doPost() first, then 302-redirects to googleusercontent.com/macros/echo
                 // which requires GET (sending POST there triggers 405 Method Not Allowed).
                 if (responseCode == 302 && redirectUrl.contains("googleusercontent.com", ignoreCase = true)) {
+                    AppLogger.d("HTTP", "302 -> googleusercontent.com switched to GET (hop=${hops + 1})")
                     newRequestBuilder.get()
                     newRequestBuilder.removeHeader("Content-Type")
                     newRequestBuilder.removeHeader("Authorization")
                 } else {
+                    AppLogger.d("HTTP", "Redirect $responseCode preserved ${originalRequest.method} (hop=${hops + 1})")
                     val authHeader = requestWithAuth.header("Authorization")
                     if (!authHeader.isNullOrEmpty()) {
                         newRequestBuilder.header("Authorization", authHeader)

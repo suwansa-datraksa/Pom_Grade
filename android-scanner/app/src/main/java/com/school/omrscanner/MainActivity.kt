@@ -3,6 +3,7 @@ package com.school.omrscanner
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
+import android.net.Uri
 import android.os.Bundle
 import android.widget.RadioButton
 import android.widget.RadioGroup
@@ -44,6 +45,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvTotalScansCount: TextView
     private lateinit var tvPendingSyncCount: TextView
     private lateinit var btnStartScan: MaterialButton
+    private lateinit var btnImportPhoto: MaterialButton
     private lateinit var btnSyncNow: MaterialButton
     private lateinit var btnViewHistory: MaterialButton
     private lateinit var btnSettings: MaterialButton
@@ -55,6 +57,26 @@ class MainActivity : AppCompatActivity() {
     ) {
         updatePreferencesAndAuth()
         silentFetchKeys()
+    }
+
+    private val importPhotoLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            val examId = tvCurrentExamId.text.toString()
+            val scanMode = if (rbModeNoId.isChecked) {
+                ScanEntity.MODE_NO_ID
+            } else {
+                ScanEntity.MODE_WITH_ID
+            }
+            val intent = Intent(this, CameraActivity::class.java).apply {
+                putExtra(CameraActivity.EXTRA_EXAM_ID, examId)
+                putExtra(CameraActivity.EXTRA_SCAN_MODE, scanMode)
+                putExtra(CameraActivity.EXTRA_SCAN_PURPOSE, CameraActivity.PURPOSE_STUDENT)
+                putExtra(CameraActivity.EXTRA_IMPORT_IMAGE_URI, uri.toString())
+            }
+            startActivity(intent)
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -75,6 +97,7 @@ class MainActivity : AppCompatActivity() {
         tvTotalScansCount = findViewById(R.id.tvTotalScansCount)
         tvPendingSyncCount = findViewById(R.id.tvPendingSyncCount)
         btnStartScan = findViewById(R.id.btnStartScan)
+        btnImportPhoto = findViewById(R.id.btnImportPhoto)
         btnSyncNow = findViewById(R.id.btnSyncNow)
         btnViewHistory = findViewById(R.id.btnViewHistory)
         btnSettings = findViewById(R.id.btnSettings)
@@ -128,6 +151,10 @@ class MainActivity : AppCompatActivity() {
                 putExtra(CameraActivity.EXTRA_SCAN_PURPOSE, CameraActivity.PURPOSE_STUDENT)
             }
             startActivity(intent)
+        }
+
+        btnImportPhoto.setOnClickListener {
+            importPhotoLauncher.launch(arrayOf("image/*"))
         }
 
         btnSyncNow.setOnClickListener {

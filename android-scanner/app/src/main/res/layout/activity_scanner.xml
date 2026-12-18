@@ -257,7 +257,7 @@
                     android:textStyle="bold" />
             </LinearLayout>
 
-            <!-- Right Spacer / Info -->
+            <!-- Right Gallery Picker & Info -->
             <LinearLayout
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
@@ -274,13 +274,26 @@
                     android:textSize="12sp"
                     android:textStyle="bold" />
 
-                <TextView
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnPickGallery"
+                    style="@style/Widget.Material3.Button.OutlinedButton"
                     android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="2dp"
-                    android:text="กดถ่ายทีละแผ่น"
-                    android:textColor="#94A3B8"
-                    android:textSize="10sp" />
+                    android:layout_height="34dp"
+                    android:layout_marginTop="4dp"
+                    android:insetTop="0dp"
+                    android:insetBottom="0dp"
+                    android:minWidth="0dp"
+                    android:paddingHorizontal="10dp"
+                    android:text="เลือกรูป"
+                    android:textColor="#FFFFFF"
+                    android:textSize="11sp"
+                    app:cornerRadius="8dp"
+                    app:icon="@android:drawable/ic_menu_gallery"
+                    app:iconGravity="textStart"
+                    app:iconPadding="4dp"
+                    app:iconSize="16dp"
+                    app:iconTint="#FFFFFF"
+                    app:strokeColor="#64748B" />
             </LinearLayout>
         </LinearLayout>
 

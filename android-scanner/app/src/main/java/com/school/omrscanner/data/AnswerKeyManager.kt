@@ -4,6 +4,7 @@ import android.content.Context
 import com.school.omrscanner.SettingsActivity
 import com.school.omrscanner.auth.GoogleAuthProvider
 import com.school.omrscanner.sync.OkHttpProvider
+import com.school.omrscanner.util.AppLogger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
@@ -144,12 +145,14 @@ object AnswerKeyManager {
                 val bodyStr = response.body?.string() ?: ""
 
                 if (!response.isSuccessful) {
+                    AppLogger.w("Keys", "fetchKeysFromServer failed HTTP ${response.code}")
                     return@withContext Result.failure(IllegalStateException("HTTP ${response.code}"))
                 }
 
                 val json = JSONObject(bodyStr)
                 if (!json.optBoolean("success", false) && json.optString("status") != "SUCCESS") {
                     val errMsg = json.optString("message", "Server returned error")
+                    AppLogger.w("Keys", "fetchKeysFromServer API error: $errMsg")
                     return@withContext Result.failure(IllegalStateException(errMsg))
                 }
 
@@ -175,8 +178,10 @@ object AnswerKeyManager {
                     resultMap[exId] = RemoteKeyInfo(exId, keyStr, weightsRaw, totalQ)
                 }
 
+                AppLogger.i("Keys", "Fetched ${resultMap.size} answer key(s): ${resultMap.keys.joinToString(",")}")
                 Result.success(resultMap)
             } catch (e: Exception) {
+                AppLogger.e("Keys", "fetchKeysFromServer exception", e)
                 Result.failure(e)
             }
         }
@@ -214,17 +219,21 @@ object AnswerKeyManager {
             val bodyStr = response.body?.string() ?: ""
 
             if (!response.isSuccessful) {
+                AppLogger.w("Keys", "pushKeyToServer($examId) failed HTTP ${response.code}")
                 return@withContext Result.failure(IllegalStateException("HTTP ${response.code}"))
             }
 
             val json = JSONObject(bodyStr)
             if (json.optBoolean("success", false) || json.optString("status") == "SUCCESS") {
+                AppLogger.i("Keys", "pushKeyToServer($examId, len=${cleanKey.length}) success")
                 Result.success(true)
             } else {
                 val msg = json.optString("message", "Unable to save key on Google Sheet")
+                AppLogger.w("Keys", "pushKeyToServer($examId) error: $msg")
                 Result.failure(IllegalStateException(msg))
             }
         } catch (e: Exception) {
+            AppLogger.e("Keys", "pushKeyToServer($examId) exception", e)
             Result.failure(e)
         }
     }

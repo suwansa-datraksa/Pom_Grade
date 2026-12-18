@@ -94,8 +94,8 @@ class BubbleEvaluator {
         subGray.get(0, 0, buffer)
         subGray.release()
 
-        // Adaptive local paper-white estimation from slightly wider neighborhood (r * 1.6)
-        val bgR = (radiusPx * 1.6).roundToInt()
+        // Adaptive local paper-white estimation from slightly wider neighborhood (r * 1.8)
+        val bgR = (radiusPx * 1.8).roundToInt()
         val bgMinX = (cx - bgR).coerceIn(0, canonicalGrayMat.width() - 1)
         val bgMaxX = (cx + bgR).coerceIn(0, canonicalGrayMat.width() - 1)
         val bgMinY = (cy - bgR).coerceIn(0, canonicalGrayMat.height() - 1)
@@ -120,9 +120,9 @@ class BubbleEvaluator {
 
             val sortedLumas = IntArray(bgBuf.size) { idx -> bgBuf[idx].toInt() and 0xFF }
             sortedLumas.sort()
-            val p80Index = ((sortedLumas.size - 1) * 0.80).roundToInt().coerceIn(0, sortedLumas.size - 1)
-            val paperWhite = sortedLumas[p80Index]
-            darknessThreshold = (paperWhite * 0.72).roundToInt().coerceIn(90, 165)
+            val p85Index = ((sortedLumas.size - 1) * 0.85).roundToInt().coerceIn(0, sortedLumas.size - 1)
+            val paperWhite = sortedLumas[p85Index]
+            darknessThreshold = minOf((paperWhite * 0.68).roundToInt(), paperWhite - 30).coerceIn(70, 175)
         }
 
         var totalMask = 0
