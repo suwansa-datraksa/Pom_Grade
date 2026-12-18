@@ -46,7 +46,7 @@ class SyncWorker(
 ) : CoroutineWorker(appContext, workerParams) {
 
     companion object {
-        const val DEFAULT_GAS_URL = "https://script.google.com/macros/s/AKfycbz20oI_KB7Q8QW2g24Qmm3rIzSAHwpUphp6cvhfleJNL_-bXmwv9482Vu9Hks305VA3iA/exec"
+        const val DEFAULT_GAS_URL = "https://script.google.com/macros/s/AKfycbypQpkyNeEvPTIa2DvV_KbB-dVzkSGUdiPUCKADRsrbMIXUfjVTRpuQ5IGKfJ99bx_qiA/exec"
         private const val WORK_NAME = "PomGradeScanSyncWork"
         private const val NOTIFICATION_CHANNEL_ID = "pom_grade_sync_channel"
         private const val NOTIFICATION_ID = 2001

@@ -191,10 +191,11 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     companion object {
-        const val DEFAULT_GAS_URL = "https://script.google.com/macros/s/AKfycbz20oI_KB7Q8QW2g24Qmm3rIzSAHwpUphp6cvhfleJNL_-bXmwv9482Vu9Hks305VA3iA/exec"
+        const val DEFAULT_GAS_URL = "https://script.google.com/macros/s/AKfycbypQpkyNeEvPTIa2DvV_KbB-dVzkSGUdiPUCKADRsrbMIXUfjVTRpuQ5IGKfJ99bx_qiA/exec"
         private val LEGACY_GAS_URLS = setOf(
             "https://script.google.com/macros/s/AKfycbwOTILtFa1B5FHuaK7GtsQS6nQ0SaA1WBF627L0re3OZsWfOCdlcesDXlGRT7NjM21boA/exec",
-            "https://script.google.com/macros/s/AKfycbzZZA0oQaQ7CWnclf9Hs4tK4h8SQTDUHhkzBYUTlGupEPBZLItCYxmOvuV4zyDrLBUIIg/exec"
+            "https://script.google.com/macros/s/AKfycbzZZA0oQaQ7CWnclf9Hs4tK4h8SQTDUHhkzBYUTlGupEPBZLItCYxmOvuV4zyDrLBUIIg/exec",
+            "https://script.google.com/macros/s/AKfycbz20oI_KB7Q8QW2g24Qmm3rIzSAHwpUphp6cvhfleJNL_-bXmwv9482Vu9Hks305VA3iA/exec"
         )
 
         fun resolveBackendUrl(context: Context): String {
